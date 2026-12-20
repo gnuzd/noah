@@ -4,6 +4,7 @@
   import Toaster from "$lib/components/ui/Toaster.svelte";
   import Sidebar from "$lib/shell/Sidebar.svelte";
   import TitleBar from "$lib/shell/TitleBar.svelte";
+  import ExtensionSlot from "$lib/components/ExtensionSlot.svelte";
   import { listenLogs, listenJobs, loadLicense, syncServers } from "$lib/store.svelte";
   import { loadEdition, loadExtensions } from "$lib/extensions.svelte";
 
@@ -27,4 +28,5 @@
     </main>
   </div>
 </div>
+<ExtensionSlot slot="boot" />
 <Toaster />
