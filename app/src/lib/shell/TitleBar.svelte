@@ -1,7 +1,15 @@
 <script lang="ts">
+  import { getVersion } from "@tauri-apps/api/app";
   import { page } from "$app/state";
+  import { inTauri } from "$lib/api";
   import { serverById, serviceById } from "$lib/store.svelte";
   import Status from "$lib/components/ui/Status.svelte";
+
+  let version = $state("");
+  // The bundle version, not a constant: release-please bumps it on every release.
+  $effect(() => {
+    if (inTauri) void getVersion().then((value) => (version = value));
+  });
 
   const segments = $derived(page.url.pathname.split("/").filter(Boolean));
   const server = $derived(segments[0] === "servers" ? serverById(segments[1]) : undefined);
@@ -39,6 +47,9 @@
       </div>
     {:else}
       <span class="text-[10px] text-muted">no server selected</span>
+    {/if}
+    {#if version}
+      <span class="font-mono text-[10px] text-muted">v{version}</span>
     {/if}
   </div>
 </header>
