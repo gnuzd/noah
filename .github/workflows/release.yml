@@ -1,0 +1,83 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Only runs when the release pull request was just merged.
+  # Ships the bare executable, not a .dmg/.app bundle. macOS runners are arm64.
+  binary:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install --frozen-lockfile
+        working-directory: app
+
+      # beforeBuildCommand embeds the frontend, so this is the whole app.
+      - run: bun run tauri build --no-bundle --target aarch64-apple-darwin
+        working-directory: app
+
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp target/aarch64-apple-darwin/release/noah noah-aarch64-apple-darwin
+          gh release upload "${{ needs.release-please.outputs.tag_name }}" \
+            noah-aarch64-apple-darwin --clobber
+
+  # Bootstrap on a Linux VPS downloads the engine asset matching the app version.
+  engine:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }} -p noah-engine
+        env:
+          # rust-lld gives a static PIE the engine can run on any Linux VPS.
+          RUSTFLAGS: -C linker=rust-lld -C target-feature=+crt-static
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp target/${{ matrix.target }}/release/noah-engine noah-engine-${{ matrix.target }}
+          gh release upload "${{ needs.release-please.outputs.tag_name }}" \
+            noah-engine-${{ matrix.target }} --clobber

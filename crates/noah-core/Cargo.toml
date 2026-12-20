@@ -1,0 +1,22 @@
+[package]
+name = "noah-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Accept unbound NOAH1 tokens in development builds only. Off in release builds.
+legacy-unbound-tokens = []
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+getrandom = "0.2"
+hmac = "0.12"
+machine-uid = "=0.6.0"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"

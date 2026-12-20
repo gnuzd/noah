@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Noah does not do what it says it does.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Noah is a desktop app that holds root access to servers. Before you
+        paste anything: remove hostnames, IPs, tokens, keys and `.env` values.
+        Security problems go to a private advisory instead — see
+        [SECURITY.md](https://github.com/gnuzd/noah/blob/main/SECURITY.md).
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in the sidebar footer, or the release tag.
+      placeholder: "0.6.0"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: "macOS 15.2 arm64 / Ubuntu 24.04"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you clicked, in order, from launch.
+      placeholder: |
+        1. Add a server
+        2. Open Services and paste a compose file
+        3. Press Deploy
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: The exact message, or a screenshot.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: >-
+        Only the lines around the failure. Remove secrets, hostnames, IPs and
+        tokens first.
+      render: shell
+    validations:
+      required: false
