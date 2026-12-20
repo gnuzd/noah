@@ -28,17 +28,15 @@
     if (!state) return "Reading licence…";
     const labels = {
       active: "Active",
-      grace: `Grace · ${state.status.kind === "grace" ? state.status.days_left : 0}d left`,
+      grace: `Grace · ${state.status.kind === "grace" ? state.status.days_left : 0}d`,
       expired: "Expired",
       wrong_machine: "Wrong machine",
       invalid: "Not valid",
       none: "No licence",
     } as const;
-    const servers =
-      state.limits.servers === null
-        ? "Unlimited servers"
-        : `${state.limits.servers} server${state.limits.servers === 1 ? "" : "s"}`;
-    return `${labels[state.status.kind]} · ${servers}`;
+    const status = labels[state.status.kind];
+    if (state.limits.servers === null) return status;
+    return `${status} · ${state.limits.servers} server${state.limits.servers === 1 ? "" : "s"}`;
   });
 
   const path = $derived(page.url.pathname);
@@ -115,11 +113,12 @@
   </div>
 
   {#if official}
-    <div class="mt-auto -mx-3 flex items-center gap-1 border-t border-base-300 px-3 pt-2">
+    <div class="mt-auto -mx-3 border-t border-base-300 px-3 pt-2">
       <button
         type="button"
-        class="flex min-w-0 flex-1 items-center gap-2 rounded-field px-1 py-1 text-left transition-colors hover:bg-base-200"
+        class="flex w-full items-center gap-2 rounded-field px-1.5 py-1 text-left transition-colors hover:bg-base-200"
         aria-label="Plan and licence"
+        title={summary}
         onclick={() => (planning = true)}
       >
         <Badge
@@ -129,19 +128,11 @@
               ? "warning"
               : "neutral"}
         >
-          {planName}
+          {planName} Plan
         </Badge>
-        <span class="truncate text-[10px] text-muted" title={summary}>{summary}</span>
+        <span class="flex-1 text-[10px] whitespace-nowrap text-muted">{summary}</span>
+        <Settings size={14} class="shrink-0 text-muted" />
       </button>
-      <Button
-        variant="ghost"
-        size="sm"
-        class="px-1 text-muted"
-        aria-label="Plan and licence"
-        onclick={() => (planning = true)}
-      >
-        <Settings size={14} />
-      </Button>
     </div>
   {/if}
 </aside>
