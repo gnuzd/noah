@@ -312,6 +312,7 @@ mod tests {
             user: user.into(),
             auth: Auth::Key { path: None },
             probe: None,
+            hook_host: None,
         }
     }
 

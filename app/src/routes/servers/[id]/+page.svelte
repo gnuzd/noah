@@ -25,10 +25,12 @@
   import AddServerDialog from "$lib/shell/AddServerDialog.svelte";
   import AddDatabaseDialog from "$lib/shell/AddDatabaseDialog.svelte";
   import AddTemplateDialog from "$lib/shell/AddTemplateDialog.svelte";
+  import SourceDialog from "$lib/shell/SourceDialog.svelte";
   import AreaChart from "$lib/components/AreaChart.svelte";
   import { api, inTauri } from "$lib/api";
   import {
     addService,
+    deploy,
     createDatabase,
     createTemplate,
     db,
@@ -41,6 +43,7 @@
     removeServer,
     serverById,
     serverImages,
+    license,
     serviceIdFor,
     servicePath,
     servicesOf,
@@ -58,7 +61,7 @@
   import { BODY, CARD, CARD_BODY, CARD_HEAD, CLIP, HINT, LABEL, PAGE, PAGE_HEAD, TD, TH, WIDTH } from "$lib/ui";
 
   type Option = {
-    kind: ServiceKind | "template";
+    kind: ServiceKind | "template" | "source";
     label: string;
     icon: typeof Boxes;
     hint: string;
@@ -69,7 +72,7 @@
 
   const OPTIONS: Option[] = [
     { kind: "compose", label: "Compose stack", icon: Boxes, hint: "compose.yml, one or many services", group: "Build" },
-    { kind: "application", label: "Application", icon: GitBranch, hint: "Git repo → build → deploy", group: "Build", soon: true },
+    { kind: "source", label: "Git repository", icon: GitBranch, hint: "Compose file or build an app from a branch", group: "Build" },
     { kind: "database", label: "Database", icon: Database, hint: "postgres, mysql, mariadb, mongo, redis", group: "Database" },
     { kind: "template", label: "Template", icon: Blocks, hint: "lazypock · postgres, REST, auth", group: "Templates" },
   ];
@@ -80,6 +83,8 @@
   const server = $derived(serverById(page.params.id));
   const services = $derived(servicesOf(page.params.id));
   const missing = $derived(server ? missingOnServer(server) : []);
+  const serviceLimit = $derived(license.value?.limits.services ?? null);
+  const atServiceLimit = $derived(serviceLimit != null && services.length >= serviceLimit);
   const usedPorts = $derived.by(() => {
     const used: Record<number, string> = { 80: "the gateway", 443: "the gateway" };
     for (const service of services) {
@@ -94,6 +99,7 @@
   let adding = $state(false);
   let addingDatabase = $state(false);
   let addingTemplate = $state(false);
+  let addingSource = $state<"app" | "compose-git" | null>(null);
   let pick = $state<Option | null>(null);
   let name = $state("");
   let appName = $state("");
@@ -214,6 +220,10 @@
     }
     if (option.kind === "template") {
       addingTemplate = true;
+      return;
+    }
+    if (option.kind === "source") {
+      addingSource = "app";
       return;
     }
     pick = option;
@@ -447,11 +457,23 @@
           {reconnecting ? "Connecting…" : "Reconnect"}
         </Button>
         <div class="relative">
-          <Button size="sm" onclick={() => (menuOpen = !menuOpen)} aria-expanded={menuOpen}>
-            <Plus size={13} />
-            Add service
-            <ChevronDown size={12} class="opacity-60" />
-          </Button>
+          <span
+            class="inline-flex"
+            title={atServiceLimit
+              ? `Reached the Free plan limit of ${serviceLimit} services — remove one or upgrade to add another.`
+              : undefined}
+          >
+            <Button
+              size="sm"
+              onclick={() => (menuOpen = !menuOpen)}
+              aria-expanded={menuOpen}
+              disabled={atServiceLimit}
+            >
+              <Plus size={13} />
+              Add service
+              <ChevronDown size={12} class="opacity-60" />
+            </Button>
+          </span>
 
           {#if menuOpen}
             <button
@@ -840,6 +862,20 @@
   onclose={() => (addingDatabase = false)}
   oncreate={createDatabaseService}
 />
+
+{#if addingSource && server}
+  <SourceDialog
+    open={addingSource !== null}
+    serverId={server.id}
+    kind={addingSource}
+    onclose={() => (addingSource = null)}
+    ondeploy={(slug, preview) => {
+      const entry = servicesOf(server.id).find((item) => item.name === slug);
+      if (entry) void deploy(entry);
+      void preview;
+    }}
+  />
+{/if}
 
 <AddTemplateDialog
   open={addingTemplate}

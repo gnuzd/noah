@@ -12,6 +12,9 @@ pub struct Server {
     pub auth: Auth,
     /// Last probe result, as JSON; `None` until the server has been connected to.
     pub probe: Option<serde_json::Value>,
+    /// Hostname the gateway routes to the GitHub webhook receiver.
+    #[serde(default)]
+    pub hook_host: Option<String>,
 }
 
 /// Key auth keeps only a path: the private key stays on disk where ssh reads it,
@@ -99,7 +102,8 @@ impl Store {
                 port integer not null,
                 user text not null,
                 auth text not null,
-                probe text
+                probe text,
+                hook_host text
             );
             create table if not exists deployments (
                 id text primary key,
@@ -136,6 +140,8 @@ impl Store {
             "update servers set auth = ?1 where auth like '%\"password\"%'",
             [serde_json::to_string(&Auth::Key { path: None })?],
         )?;
+        // Databases made before hook_host existed gain the column in place.
+        let _ = db.execute("alter table servers add column hook_host text", []);
         Ok(Self { db })
     }
 
@@ -165,9 +171,9 @@ impl Store {
     }
 
     pub fn servers(&self) -> Result<Vec<Server>> {
-        let mut stmt = self
-            .db
-            .prepare("select id, name, host, port, user, auth, probe from servers order by name")?;
+        let mut stmt = self.db.prepare(
+            "select id, name, host, port, user, auth, probe, hook_host from servers order by name",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(Server {
                 id: row.get(0)?,
@@ -180,6 +186,7 @@ impl Store {
                 probe: row
                     .get::<_, Option<String>>(6)?
                     .and_then(|json| serde_json::from_str(&json).ok()),
+                hook_host: row.get(7)?,
             })
         })?;
         // A row that cannot be used safely is left out rather than handed to ssh.
@@ -236,6 +243,14 @@ impl Store {
         self.db.execute(
             "update servers set probe = ?2 where id = ?1",
             params![id, probe.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_hook_host(&self, id: &str, host: Option<&str>) -> Result<()> {
+        self.db.execute(
+            "update servers set hook_host = ?2 where id = ?1",
+            params![id, host],
         )?;
         Ok(())
     }
@@ -370,6 +385,7 @@ mod tests {
             user: "root".into(),
             auth: Auth::Key { path: None },
             probe: Some(serde_json::json!({"docker": "27.2.0"})),
+            hook_host: None,
         };
         store.add_server(&server).unwrap();
         let found = store.servers().unwrap();
@@ -424,6 +440,7 @@ mod tests {
             user: "root".into(),
             auth: Auth::Key { path: None },
             probe: None,
+            hook_host: None,
         };
         for good in ["10.0.0.4", "example.com", "my-host.example.com", "::1"] {
             assert!(

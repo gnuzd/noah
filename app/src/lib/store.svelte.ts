@@ -71,6 +71,7 @@ export interface Server {
   cpu: number;
   ram: number;
   disk: number;
+  hookHost?: string | null;
 }
 
 export interface Deployment {
@@ -133,6 +134,8 @@ export interface Service {
   created: string;
   domains: Domain[];
   git?: { repo: string; branch: string; dockerfile: string; autoDeploy: boolean };
+  /** source marker for services built from a git repository */
+  source?: import("./api").Source;
   database?: DatabaseMarker & {
     /** reported by the host once it can measure the volume; unknown until then */
     size?: string;
@@ -686,6 +689,7 @@ export function fromApi(row: ApiServer): Server {
     user: row.user,
     port: row.port,
     keyPath: row.auth.path ?? "",
+    hookHost: row.hook_host ?? null,
     region: "—",
     os: probe?.os ?? "Unknown",
     docker: probe?.docker ?? "—",
@@ -767,8 +771,21 @@ export const serviceIdFor = (serverId: string, service: string) =>
 
 /** Maps one compose file from the host into the UI model. Anything the host
  * does not report stays empty until its tab gets wired. */
+function parseSource(text: string | null | undefined): import("./api").Source | undefined {
+  if (!text) return undefined;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && (parsed.kind === "app" || parsed.kind === "compose-git")
+      ? (parsed as import("./api").Source)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function fromScan(serverId: string, row: ScannedService): Service {
   const database = parseDatabase(row.database);
+  const source = parseSource(row.source);
   const containers: Container[] = row.containers.map((container) => ({
     id: `${serviceIdFor(serverId, row.service)}-${container.name}`,
     name: container.name,
@@ -786,7 +803,7 @@ function fromScan(serverId: string, row: ScannedService): Service {
     id: serviceIdFor(serverId, row.service),
     serverId,
     name: row.service,
-    kind: database ? "database" : "compose",
+    kind: source ? (source.kind === "app" ? "application" : "compose") : database ? "database" : "compose",
     status: containers.some((container) => container.state === "running") ? "running" : "stopped",
     image: database ? imageFor(database.engineId, database.version) : "—",
     ports: [],
@@ -810,6 +827,7 @@ function fromScan(serverId: string, row: ScannedService): Service {
     metrics: { cpu: 0, mem: 0, net: "—", series: [] },
     compose: row.compose,
     database: database ?? undefined,
+    source,
     pgdogToml: row.pgdog_toml || undefined,
     pgdogUsers: row.users_toml || undefined,
   };

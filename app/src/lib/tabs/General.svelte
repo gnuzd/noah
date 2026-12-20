@@ -6,6 +6,7 @@
   import Switch from "$lib/components/ui/Switch.svelte";
   import CodeEditor from "$lib/components/CodeEditor.svelte";
   import Dropdown from "$lib/components/ui/Dropdown.svelte";
+  import SourceDialog from "$lib/shell/SourceDialog.svelte";
   import {
     absorbComposeEnv,
     busy,
@@ -14,6 +15,8 @@
     restart,
     saveCompose,
     saveRuntime,
+    deploy,
+    servicesOf,
     serverById,
     targetsOf,
     writeEnv,
@@ -29,6 +32,7 @@
 
   let yaml = $state(service.compose);
   let saving = $state(false);
+  let editingSource = $state(false);
   let checking = $state(false);
 
   const stackServices = $derived(composeServices(service));
@@ -124,6 +128,34 @@
       : [],
   );
 </script>
+
+{#if service.source}
+  <div class="{CARD} mb-3">
+    <div class="{CARD_HEAD}">
+      <p class="text-[12px] font-medium">Source</p>
+      <Button variant="ghost" size="sm" onclick={() => (editingSource = true)}>Edit</Button>
+    </div>
+    <div class="{CARD_BODY} grid grid-cols-2 gap-2 text-[11px]">
+      <div><p class={LABEL}>Repository</p><p class="truncate font-mono">{service.source.repo}</p></div>
+      <div><p class={LABEL}>Branch</p><p class="font-mono">{service.source.branch}</p></div>
+      <div><p class={LABEL}>Kind</p><p>{service.source.kind === "app" ? `app · ${service.source.build}` : "compose from git"}</p></div>
+      <div><p class={LABEL}>On push</p><p>{service.source.autoDeploy ? "deploy" : "off"}{service.source.previews ? " · branch previews" : ""}</p></div>
+    </div>
+  </div>
+  {#if server}
+    <SourceDialog
+      open={editingSource}
+      serverId={service.serverId}
+      service={service.name}
+      hookHost={server.hookHost}
+      onclose={() => (editingSource = false)}
+      ondeploy={(slug) => {
+        const entry = servicesOf(service.serverId).find((item) => item.name === slug);
+        if (entry) void deploy(entry);
+      }}
+    />
+  {/if}
+{/if}
 
 <div class="flex flex-col gap-3">
   {#if service.kind === "compose"}

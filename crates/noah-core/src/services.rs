@@ -71,6 +71,8 @@ pub struct ScannedService {
     pub domains: Vec<ScannedDomain>,
     pub containers: Vec<ScannedContainer>,
     pub volumes: Vec<ScannedVolume>,
+    /// The `source.json` marker of a service created from git, as JSON.
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -138,6 +140,8 @@ for dir in "$root"/*/; do
   printf 'E\t%s\t%s\n' "$dir" "$envhex"
   [ -r "$dir/database" ] && dbhex=$(od -An -v -tx1 "$dir/database" | tr -d ' \n') || dbhex=
   printf 'B\t%s\t%s\n' "$dir" "$dbhex"
+  [ -r "$dir/source.json" ] && srchex=$(od -An -v -tx1 "$dir/source.json" | tr -d ' \n') || srchex=
+  printf 'A\t%s\t%s\n' "$dir" "$srchex"
   if [ -r "$dir/pgdog.toml" ]; then
     printf 'P\t%s\t%s\n' "$dir" "$(od -An -v -tx1 "$dir/pgdog.toml" | tr -d ' \n')"
   fi
@@ -757,6 +761,7 @@ fn compose_verb(server: &Server, service: &str, verb: &str) -> Result<String> {
 pub fn deploy_stream(
     server: &Server,
     service: &str,
+    token: Option<&str>,
     on_line: impl FnMut(&str),
 ) -> Result<(Deployment, Option<String>)> {
     if !valid(service) {
@@ -768,7 +773,23 @@ pub fn deploy_stream(
         .unwrap_or_default();
     let path = format!("{ROOT}/{service}");
     let mut script = String::new();
-    apply(&mut script, &path);
+    let source = crate::ssh::run(
+        server,
+        &format!("cat '{ROOT}/{service}/source.json' 2>/dev/null || true"),
+    )
+    .ok()
+    .and_then(|out| crate::apps::parse_source(&out.stdout));
+    if let Some(source) = source {
+        if let Some(token) = token.filter(|t| !t.trim().is_empty()) {
+            script.push_str(&crate::apps::token_script(service, token)?);
+        }
+        script.push_str(&crate::apps::prepare_script(service, &source)?);
+        script.push_str(&format!("cd '{path}'\n"));
+        script.push_str("if [ -x '.noah-askpass.sh' ]; then export GIT_ASKPASS=\"$PWD/.noah-askpass.sh\" GIT_TERMINAL_PROMPT=0; fi\n");
+        script.push_str("docker compose up -d --remove-orphans --build\n");
+    } else {
+        apply(&mut script, &path);
+    }
     let clock = Instant::now();
     let out = crate::ssh::run_stream(server, &script, on_line)?;
     let failed = !out.ok();
@@ -1159,7 +1180,15 @@ fn apply(script: &mut String, dir: &str) {
 }
 
 /// Writes `body` to `path` with a delimiter the pasted text cannot close.
-fn heredoc(script: &mut String, path: &str, body: &str) {
+pub(crate) fn heredoc_pub(script: &mut String, path: &str, body: &str) {
+    heredoc(script, path, body)
+}
+
+pub(crate) fn valid_host_pub(host: &str) -> bool {
+    valid_host(host)
+}
+
+pub(crate) fn heredoc(script: &mut String, path: &str, body: &str) {
     let marker = format!(
         "NOAH_EOF_{}",
         std::time::SystemTime::now()
@@ -1379,6 +1408,7 @@ fn parse_scan(stdout: &str) -> Scan {
     let mut domain_files: Vec<(String, String)> = Vec::new();
     let mut env_files: Vec<(String, String)> = Vec::new();
     let mut db_files: Vec<(String, String)> = Vec::new();
+    let mut src_files: Vec<(String, String)> = Vec::new();
     let mut pgdog_files: Vec<(String, String)> = Vec::new();
     let mut user_files: Vec<(String, String)> = Vec::new();
     let mut volume_rows: Vec<(String, String, String)> = Vec::new();
@@ -1433,6 +1463,7 @@ fn parse_scan(stdout: &str) -> Scan {
                     domains: Vec::new(),
                     containers: Vec::new(),
                     volumes: Vec::new(),
+                    source: None,
                 });
                 dirs.push(dir.into());
             }
@@ -1444,6 +1475,11 @@ fn parse_scan(stdout: &str) -> Scan {
             Some("B") => {
                 if let (Some(dir), Some(hex)) = (parts.next(), parts.next()) {
                     db_files.push((dir.into(), hex.into()));
+                }
+            }
+            Some("A") => {
+                if let (Some(dir), Some(hex)) = (parts.next(), parts.next()) {
+                    src_files.push((dir.into(), hex.into()));
                 }
             }
             Some("P") => {
@@ -1526,6 +1562,12 @@ fn parse_scan(stdout: &str) -> Scan {
             continue;
         };
         services[index].database = Some(text);
+    }
+    for (dir, hex) in src_files {
+        let (Some(text), Some(index)) = (unhex(&hex), dirs.iter().position(|d| d == &dir)) else {
+            continue;
+        };
+        services[index].source = Some(text);
     }
     for (dir, hex) in pgdog_files {
         let (Some(text), Some(index)) = (unhex(&hex), dirs.iter().position(|d| d == &dir)) else {
