@@ -12,6 +12,7 @@ use std::path::PathBuf;
 /// support.
 pub const PRO_FEATURES: &[&str] = &[
     "backups",
+    "bootstrap",
     "alerts",
     "sync",
     "roles",

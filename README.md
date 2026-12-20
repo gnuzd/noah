@@ -11,8 +11,9 @@ Tauri 2 shell, Svelte 5 UI, Rust core.
 - **Servers** — add and remove, key or ssh-agent auth, host key pinned before the
   first connect, live probe (OS, Docker, free ports, disk, memory). The status dot
   re-probes on launch and on *Reconnect*. The Community edition leaves host
-  setup to you; the official build adds one-click bootstrap of Docker Engine,
-  Compose and noah-engine (see [Editions](#editions)).
+  setup to you ([Host setup](#host-setup-community-edition)); the official
+  build adds one-click bootstrap of Docker Engine, Compose and noah-engine
+  (see [Editions](#editions)).
 - **Services** — compose stacks only. Paste a `compose.yml`, Noah validates the
   name and writes it to the server, then reconciles the stack with
   `docker compose up -d --remove-orphans`; the Deploy button re-runs exactly
@@ -134,6 +135,27 @@ The Postgres password is generated in the dialog (or typed) and written to
 `.env` as `POSTGRES_PASSWORD` and to `users.toml` as pgdog's `password`, both
 0600, both before the stack is applied — a database that first boots without its
 password needs a reset, and pgdog will not start without `users.toml`.
+
+## Host setup (Community edition)
+
+The Community edition does not install anything on the server. Prepare the host
+once over SSH as root, or as a user with passwordless sudo:
+
+```sh
+# Ubuntu/Debian: Docker Engine and the Compose plugin
+curl -fsSL https://get.docker.com | sudo sh
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER" # reconnect SSH so the new group applies
+
+# noah-engine: build on the host (or use a release asset for your architecture)
+git clone https://github.com/gnuzd/noah.git
+cd noah
+cargo build --release -p noah-engine
+sudo install -m 755 target/release/noah-engine /usr/local/bin/noah-engine
+```
+
+The official build can do this from the server page with one click; the
+Community build never runs that bootstrap.
 
 ## Host layout
 
