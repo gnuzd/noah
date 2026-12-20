@@ -1,0 +1,37 @@
+name: close-external-prs
+
+# Noah does not accept pull requests from outside the project. This closes them
+# politely. pull_request_target runs in the base repo, so it must never check
+# out or run the pull request's code — it only talks to the API.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  close:
+    if: >-
+      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      !contains(fromJSON('["dependabot[bot]","release-please[bot]","github-actions[bot]"]'), github.event.pull_request.user.login)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+            const body = [
+              'Thanks for taking the time to write this. Noah does not accept pull',
+              'requests from outside the project at the moment, so this is being',
+              'closed — that is policy, not a judgement on the change.',
+              '',
+              'Bug reports, feature requests and ideas are welcome as issues:',
+              'https://github.com/' + owner + '/' + repo + '/issues/new/choose',
+              '',
+              'Why, and what is welcome: https://github.com/' + owner + '/' + repo + '/blob/main/CONTRIBUTING.md',
+            ].join('\n');
+            await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body });
+            await github.rest.pulls.update({ owner, repo, pull_number, state: 'closed' });

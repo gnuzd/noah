@@ -1,0 +1,45 @@
+[graph]
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+]
+
+[advisories]
+yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2026-0459", reason = "bundled SQLite CVE; no patched libsqlite3-sys compatible with rusqlite 0.37 yet; restricted to local database" },
+  { id = "RUSTSEC-2026-0620", reason = "only affects the AVX-512 curve25519-dalek backend; release builds do not enable it and no 4.x patch exists" },
+]
+
+[licenses]
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Zlib",
+  "BSL-1.0",
+]
+confidence-threshold = 0.8
+exceptions = [
+  { name = "noah", allow = ["AGPL-3.0-only"] },
+  { name = "noah-core", allow = ["AGPL-3.0-only"] },
+  { name = "noah-edition", allow = ["AGPL-3.0-only"] },
+  { name = "noah-engine", allow = ["AGPL-3.0-only"] },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

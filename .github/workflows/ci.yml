@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # The app crate needs the webkit2gtk stack, so only the engine is tested here.
+      - run: cargo fmt --all --check
+      - run: cargo clippy -p noah-core --all-targets -- -D warnings
+      - run: cargo test -p noah-core
+      - name: Check no private dependencies
+        run: |
+          if grep -RInE "noah[-_]pro|gnuzd/noah-pro" Cargo.toml crates app/src-tauri/Cargo.toml; then
+            echo "::error::public workspace references a private crate"; exit 1
+          fi
+          if cargo tree -p noah-core -p noah --prefix none | grep -Ei "noah[-_]pro"; then
+            echo "::error::public workspace depends on a private crate"; exit 1
+          fi
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check
+      - run: bun install --frozen-lockfile
+        working-directory: app
+      - run: bun run check
+        working-directory: app
+      - run: bun run build
+        working-directory: app
+
+  engine:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }} -p noah-engine
+        env:
+          # rust-lld gives a static PIE the engine can run on any Linux VPS.
+          RUSTFLAGS: -C linker=rust-lld -C target-feature=+crt-static
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noah-engine-${{ matrix.target }}
+          if-no-files-found: error
+          path: target/${{ matrix.target }}/release/noah-engine
+
+  build:
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # The app crate links webkit, so it is only linted where it can build.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: bun install --frozen-lockfile
+        working-directory: app
+      - run: bun run tauri build --no-bundle --target aarch64-apple-darwin
+        working-directory: app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noah-aarch64-apple-darwin
+          if-no-files-found: error
+          # The cargo workspace puts the binary at the repo root, not under app/.
+          path: target/aarch64-apple-darwin/release/noah

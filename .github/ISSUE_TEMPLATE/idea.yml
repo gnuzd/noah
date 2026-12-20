@@ -1,0 +1,34 @@
+name: Idea
+description: A feature request, or a better way to do something Noah already does.
+title: "idea: "
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas posted here may be used in the project without obligation or
+        payment. See [CONTRIBUTING.md](https://github.com/gnuzd/noah/blob/main/CONTRIBUTING.md).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do that Noah makes hard today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should happen instead? A rough sketch is enough.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other tools, workarounds, or a smaller version of the idea.
+    validations:
+      required: false
