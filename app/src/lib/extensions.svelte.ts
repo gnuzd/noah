@@ -1,7 +1,7 @@
 import type { Component } from "svelte";
 import { api, inTauri } from "$lib/api";
 
-export type ExtensionSlot = "plan" | "settings" | "tab" | "runtime";
+export type ExtensionSlot = "plan" | "settings" | "tab" | "runtime" | "boot";
 
 export type Extension = {
   slot: ExtensionSlot;
