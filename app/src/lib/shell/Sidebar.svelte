@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { Box, Plus, Server as ServerIcon } from "@lucide/svelte";
+  import { Box, Plus, Server as ServerIcon, Settings } from "@lucide/svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Input from "$lib/components/ui/Input.svelte";
@@ -21,6 +21,25 @@
   const official = $derived(edition.value?.name === "official");
   const PLAN = { free: "Free", pro: "Pro", team: "Team" } as const;
   const planName = $derived(license.value ? PLAN[license.value.plan] : "—");
+
+  /** Compact plan line: current licence status and server allowance. */
+  const summary = $derived.by(() => {
+    const state = license.value;
+    if (!state) return "Reading licence…";
+    const labels = {
+      active: "Active",
+      grace: `Grace · ${state.status.kind === "grace" ? state.status.days_left : 0}d left`,
+      expired: "Expired",
+      wrong_machine: "Wrong machine",
+      invalid: "Not valid",
+      none: "No licence",
+    } as const;
+    const servers =
+      state.limits.servers === null
+        ? "Unlimited servers"
+        : `${state.limits.servers} server${state.limits.servers === 1 ? "" : "s"}`;
+    return `${labels[state.status.kind]} · ${servers}`;
+  });
 
   const path = $derived(page.url.pathname);
   const query = $derived(filter.trim().toLowerCase());
@@ -96,10 +115,10 @@
   </div>
 
   {#if official}
-    <div class="mt-auto -mx-3 border-t border-base-300 px-3 pt-2">
+    <div class="mt-auto -mx-3 flex items-center gap-1 border-t border-base-300 px-3 pt-2">
       <button
         type="button"
-        class="flex w-full items-center rounded-field px-1 py-1 transition-colors hover:bg-base-200"
+        class="flex min-w-0 flex-1 items-center gap-2 rounded-field px-1 py-1 text-left transition-colors hover:bg-base-200"
         aria-label="Plan and licence"
         onclick={() => (planning = true)}
       >
@@ -112,7 +131,17 @@
         >
           {planName}
         </Badge>
+        <span class="truncate text-[10px] text-muted" title={summary}>{summary}</span>
       </button>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="px-1 text-muted"
+        aria-label="Plan and licence"
+        onclick={() => (planning = true)}
+      >
+        <Settings size={14} />
+      </Button>
     </div>
   {/if}
 </aside>
