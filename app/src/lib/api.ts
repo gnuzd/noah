@@ -26,6 +26,38 @@ export type ApiServer = {
   /** key auth only: a path, or `null` for the user's ssh agent */
   auth: { kind: "key"; path?: string | null };
   probe: Probe | null;
+  hook_host?: string | null;
+};
+
+/** A git-compose or branch-built application service, stored on the host. */
+export type Source = {
+  kind: "compose-git" | "app";
+  repo: string;
+  branch: string;
+  compose: string;
+  build: "auto" | "static" | "node" | "dockerfile";
+  dockerfile: string;
+  buildCmd: string;
+  startCmd: string;
+  outputDir: string;
+  port: number;
+  autoDeploy: boolean;
+  previews: boolean;
+};
+
+/** Local GitHub App connection managed by the backend. */
+export type GithubStatus = {
+  connected: boolean;
+  installed: boolean;
+  slug: string | null;
+  account: string | null;
+};
+
+export type GithubRepo = {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  cloneUrl: string;
 };
 
 export type NewServer = {
@@ -57,6 +89,8 @@ export type ScannedService = {
   service: string;
   compose: string;
   env: string;
+  /** JSON source marker when the service is built from a git repository */
+  source: string | null;
   /** the `database` marker file the app wrote when it created this service */
   database: string | null;
   /** pgdog's config files when the stack carries a pool */
@@ -211,6 +245,22 @@ export const api = {
     invoke<string[]>("check_compose", { id, service, compose }),
   writeCompose: (id: string, service: string, compose: string) =>
     invoke<void>("write_compose", { id, service, compose }),
+  saveSource: (id: string, service: string, source: Source, token?: string) =>
+    invoke<void>("save_source", { id, service, source, token: token || null }),
+  /** `null` on paid plans; otherwise the server's service count (Free limit). */
+  serviceRoom: (id: string) => invoke<number | null>("service_room", { id }),
+  installHooks: (id: string, host: string) =>
+    invoke<void>("install_hooks", { id, host }),
+  githubStatus: () => invoke<GithubStatus>("github_status"),
+  /** Opens GitHub to create/install the app; resolves once installed. */
+  githubConnect: () => invoke<GithubStatus>("github_connect"),
+  githubDisconnect: () => invoke<GithubStatus>("github_disconnect"),
+  githubRefresh: () => invoke<GithubStatus>("github_refresh"),
+  githubRepos: () => invoke<GithubRepo[]>("github_repos"),
+  githubBranches: (repo: string) => invoke<string[]>("github_branches", { repo }),
+  /** Creates the repo webhook with the connected app; no token prompt. */
+  enableGithubDeploy: (id: string, service: string, host: string) =>
+    invoke<void>("enable_github_deploy", { id, service, host }),
   writeEnv: (id: string, service: string, env: string) =>
     invoke<void>("write_env", { id, service, env }),
   /** Files that belong to a service the app generated itself (its `database`

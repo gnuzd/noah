@@ -9,12 +9,14 @@
   type Props = {
     open: boolean;
     title?: string;
+    description?: string;
     size?: ModalSize;
     dismissible?: boolean;
     /** Leave the content out of the card: it becomes the floating thing on the backdrop. */
     bare?: boolean;
     /** Leave the body padding off: the content brings its own edges. */
     flush?: boolean;
+    footer?: Snippet;
     onclose: () => void;
     children: Snippet;
   };
@@ -22,10 +24,12 @@
   let {
     open,
     title,
+    description,
     size = "md",
     dismissible = true,
     bare = false,
     flush = false,
+    footer,
     onclose,
     children,
   }: Props = $props();
@@ -87,10 +91,22 @@
         aria-label={title}
       >
         {#if title}
-          <header class="flex shrink-0 items-center justify-between border-b px-4 py-2.5">
-            <h2 class="text-[13px] font-semibold">{title}</h2>
+          <header
+            class={cn(
+              "flex shrink-0 items-start justify-between gap-3 border-b",
+              description ? "px-5 py-3.5" : "px-4 py-2.5",
+            )}
+          >
+            <div class="min-w-0">
+              <h2 class={cn("font-semibold", description ? "text-[15px]" : "text-[13px]")}>
+                {title}
+              </h2>
+              {#if description}
+                <p class="mt-0.5 text-[12px] leading-4 text-muted">{description}</p>
+              {/if}
+            </div>
             {#if dismissible}
-              <Button variant="ghost" size="sm" class="size-[26px] px-0" onclick={onclose}>
+              <Button variant="ghost" size="sm" class="size-[26px] shrink-0 px-0" onclick={onclose}>
                 <X size={15} />
               </Button>
             {/if}
@@ -100,6 +116,12 @@
         <div class={cn("min-h-0 flex-1", bare ? "" : flush ? "overflow-y-auto" : "overflow-y-auto px-5 py-4")}>
           {@render children()}
         </div>
+
+        {#if footer}
+          <footer class="flex shrink-0 items-center justify-between gap-3 border-t bg-base-100 px-5 py-3">
+            {@render footer()}
+          </footer>
+        {/if}
       </div>
     </div>
   </div>

@@ -25,10 +25,12 @@
   import AddServerDialog from "$lib/shell/AddServerDialog.svelte";
   import AddDatabaseDialog from "$lib/shell/AddDatabaseDialog.svelte";
   import AddTemplateDialog from "$lib/shell/AddTemplateDialog.svelte";
+  import SourceDialog from "$lib/shell/SourceDialog.svelte";
   import AreaChart from "$lib/components/AreaChart.svelte";
   import { api, inTauri } from "$lib/api";
   import {
     addService,
+    deploy,
     createDatabase,
     createTemplate,
     db,
@@ -41,11 +43,11 @@
     removeServer,
     serverById,
     serverImages,
+    license,
     serviceIdFor,
     servicePath,
     servicesOf,
     slugify,
-    switchImage,
     syncServices,
     type Service,
     type ServiceKind,
@@ -58,7 +60,7 @@
   import { BODY, CARD, CARD_BODY, CARD_HEAD, CLIP, HINT, LABEL, PAGE, PAGE_HEAD, TD, TH, WIDTH } from "$lib/ui";
 
   type Option = {
-    kind: ServiceKind | "template";
+    kind: ServiceKind | "template" | "source";
     label: string;
     icon: typeof Boxes;
     hint: string;
@@ -69,7 +71,7 @@
 
   const OPTIONS: Option[] = [
     { kind: "compose", label: "Compose stack", icon: Boxes, hint: "compose.yml, one or many services", group: "Build" },
-    { kind: "application", label: "Application", icon: GitBranch, hint: "Git repo → build → deploy", group: "Build", soon: true },
+    { kind: "source", label: "Git repository", icon: GitBranch, hint: "Compose file or build an app from a branch", group: "Build" },
     { kind: "database", label: "Database", icon: Database, hint: "postgres, mysql, mariadb, mongo, redis", group: "Database" },
     { kind: "template", label: "Template", icon: Blocks, hint: "lazypock · postgres, REST, auth", group: "Templates" },
   ];
@@ -80,6 +82,8 @@
   const server = $derived(serverById(page.params.id));
   const services = $derived(servicesOf(page.params.id));
   const missing = $derived(server ? missingOnServer(server) : []);
+  const serviceLimit = $derived(license.value?.limits.services ?? null);
+  const atServiceLimit = $derived(serviceLimit != null && services.length >= serviceLimit);
   const usedPorts = $derived.by(() => {
     const used: Record<number, string> = { 80: "the gateway", 443: "the gateway" };
     for (const service of services) {
@@ -94,6 +98,7 @@
   let adding = $state(false);
   let addingDatabase = $state(false);
   let addingTemplate = $state(false);
+  let addingSource = $state<"app" | "compose-git" | null>(null);
   let pick = $state<Option | null>(null);
   let name = $state("");
   let appName = $state("");
@@ -111,9 +116,12 @@
   let pulling = $state<string | null>(null);
   let expanded = $state<string | null>(null);
   let pullRef = $state("");
-  let switching = $state<string | null>(null);
-  let imageTargets = $state<Record<string, string>>({});
+  let pullOpen = $state(false);
   const unused = $derived(images.filter((image) => image.unused));
+  const pickedAllUnused = $derived(
+    picked.length > 0 &&
+      picked.every((id) => images.find((image) => image.id === id)?.unused === true),
+  );
 
   async function loadImages() {
     if (!server || loadingImages) return;
@@ -121,7 +129,7 @@
     try {
       images = await serverImages(server);
       // An id that just went away must not stay selected.
-      picked = picked.filter((id) => images.some((image) => image.id === id));
+      picked = picked.filter((id) => images.some((image) => image.id === id && image.unused));
     } catch (error) {
       toast.error(String(error));
     } finally {
@@ -132,9 +140,6 @@
   /** `repo:tag` is what a registry is asked for; a dangling image has none. */
   const reference = (image: Image) =>
     image.repo === "<none>" ? "" : `${image.repo}:${image.tag}`;
-  const imageRefs = $derived(
-    [...new Set(images.map(reference).filter((name) => name))].sort(),
-  );
 
   type ImageStackUse = { stack: string; services: string[]; containers: ImageUse[] };
   function imageStacks(image: Image): ImageStackUse[] {
@@ -165,27 +170,14 @@
     pulling = ref;
     try {
       await pullImage(server, ref);
-      toast.success(`${ref} pulled — switch a stack below or deploy when you want it to run`);
+      toast.success(`${ref} pulled — update a stack's image and deploy to use it`);
+      pullOpen = false;
+      pullRef = "";
       await loadImages();
     } catch (error) {
       toast.error(String(error));
     } finally {
       pulling = null;
-    }
-  }
-
-  async function switchTo(service: Service, from: string, to: string) {
-    if (!server || switching || !to || !from || to === from) return;
-    switching = service.id;
-    try {
-      await switchImage(service, from, to);
-      toast.success(`${service.displayName ?? service.name} switched to ${to} — deploying`);
-      expanded = null;
-      await loadImages();
-    } catch (error) {
-      toast.error(String(error));
-    } finally {
-      switching = null;
     }
   }
 
@@ -214,6 +206,10 @@
     }
     if (option.kind === "template") {
       addingTemplate = true;
+      return;
+    }
+    if (option.kind === "source") {
+      addingSource = "app";
       return;
     }
     pick = option;
@@ -447,11 +443,23 @@
           {reconnecting ? "Connecting…" : "Reconnect"}
         </Button>
         <div class="relative">
-          <Button size="sm" onclick={() => (menuOpen = !menuOpen)} aria-expanded={menuOpen}>
-            <Plus size={13} />
-            Add service
-            <ChevronDown size={12} class="opacity-60" />
-          </Button>
+          <span
+            class="inline-flex"
+            title={atServiceLimit
+              ? `Reached the Free plan limit of ${serviceLimit} services — remove one or upgrade to add another.`
+              : undefined}
+          >
+            <Button
+              size="sm"
+              onclick={() => (menuOpen = !menuOpen)}
+              aria-expanded={menuOpen}
+              disabled={atServiceLimit}
+            >
+              <Plus size={13} />
+              Add service
+              <ChevronDown size={12} class="opacity-60" />
+            </Button>
+          </span>
 
           {#if menuOpen}
             <button
@@ -602,12 +610,16 @@
                 <RefreshCw size={13} /> {loadingImages ? "Reading…" : "Refresh"}
               </Button>
               <Button
-                variant="ghost"
+                variant={picked.length > 0 ? "danger" : "ghost"}
                 size="sm"
-                disabled={removingImages || picked.length === 0}
+                disabled={removingImages || !pickedAllUnused}
+                title={pickedAllUnused ? "Delete selected unused images" : "Only unused images can be deleted"}
                 onclick={() => deleteImages(picked)}
               >
                 <Trash2 size={13} /> Delete selected
+              </Button>
+              <Button variant="ghost" size="sm" onclick={() => (pullOpen = true)}>
+                <ArrowDownToLine size={13} /> Pull image
               </Button>
             </div>
           </div>
@@ -636,7 +648,12 @@
                         type="checkbox"
                         class="size-3.5 accent-primary align-middle"
                         checked={picked.includes(image.id)}
-                        disabled={removingImages || image.gateway}
+                        disabled={removingImages || image.gateway || used}
+                        title={used
+                          ? "A container still runs from this image"
+                          : image.gateway
+                            ? "The gateway image cannot be deleted"
+                            : "Select this unused image"}
                         aria-label="Select {image.repo}:{image.tag}"
                         onchange={() =>
                           (picked = picked.includes(image.id)
@@ -693,6 +710,7 @@
                           disabled={removingImages || used}
                           title={used ? "A container still runs from this image" : "Delete this image"}
                           aria-label="Delete {image.repo}:{image.tag}"
+                          class="hover:text-error"
                           onclick={() => deleteImages([image.id])}
                         >
                           <Trash2 size={13} />
@@ -703,105 +721,37 @@
                   {#if expanded === image.id}
                     <tr class="border-b border-base-300/60 bg-base-200/30 last:border-0">
                       <td colspan="5" class="px-4 py-3">
-                        <div class="grid gap-4 lg:grid-cols-2">
-                          <div>
-                            <p class={LABEL}>Used by</p>
-                            {#if image.usedBy.length === 0}
-                              <p class="mt-2 text-[11px] text-muted">No container is using this image.</p>
-                            {:else}
-                              <div class="mt-2 flex flex-col gap-2">
-                                {#each imageStacks(image) as use (use.stack)}
-                                  {@const svc = serviceNamed(use.stack)}
-                                  <div class="rounded-field border bg-base-100 px-2.5 py-2">
-                                    <div class="flex items-center justify-between gap-2">
-                                      {#if svc}
-                                        <a href={servicePath(svc)} class="text-[12px] font-medium hover:text-primary">
-                                          {svc.displayName ?? svc.name}
-                                        </a>
-                                      {:else}
-                                        <span class="text-[12px] font-medium">{use.stack || "Host container"}</span>
-                                      {/if}
-                                      <span class="text-[10px] text-muted">
-                                        {use.containers.filter((item) => item.state === "running").length} running · {use.containers.length} total
-                                      </span>
-                                    </div>
-                                    <p
-                                      class="mt-1 truncate font-mono text-[10px] text-muted"
-                                      title={`${use.services.join(", ") || "—"} · ${use.containers.map((item) => item.container).join(", ")}`}
-                                    >
-                                      {use.services.join(", ") || "—"} · {use.containers.map((item) => item.container).join(", ")}
-                                    </p>
-                                  </div>
-                                {/each}
-                              </div>
-                            {/if}
-                          </div>
-                          <div class="flex flex-col gap-3">
-                            <div>
-                              <p class={LABEL}>Pull another version</p>
-                              <div class="mt-2 flex gap-2">
-                                <Input bind:value={pullRef} mono placeholder="registry/image:tag" />
-                                <Button
-                                  size="sm"
-                                  disabled={!pullRef.trim() || !!pulling}
-                                  onclick={() => pull(pullRef)}
-                                >
-                                  {#if pulling === pullRef.trim()}
-                                    <RefreshCw size={13} class="animate-spin" /> Pulling…
-                                  {:else}
-                                    <ArrowDownToLine size={13} /> Pull
-                                  {/if}
-                                </Button>
-                              </div>
-                              <p class="mt-1.5 text-[11px] text-muted">
-                                Pulls the reference here, then switch a stack below or deploy it.
-                              </p>
-                            </div>
-                            {#if image.usedBy.length > 0 && reference(image)}
-                              <div>
-                                <p class={LABEL}>Switch stack image</p>
-                                <div class="mt-2 flex flex-col gap-2">
-                                  {#each imageStacks(image) as use (use.stack)}
-                                    {@const svc = serviceNamed(use.stack)}
+                        <div>
+                          <p class={LABEL}>Used by</p>
+                          {#if image.usedBy.length === 0}
+                            <p class="mt-2 text-[11px] text-muted">No container is using this image.</p>
+                          {:else}
+                            <div class="mt-2 flex flex-col gap-2">
+                              {#each imageStacks(image) as use (use.stack)}
+                                {@const svc = serviceNamed(use.stack)}
+                                <div class="rounded-field border bg-base-100 px-2.5 py-2">
+                                  <div class="flex items-center justify-between gap-2">
                                     {#if svc}
-                                      {@const target = imageTargets[svc.id] ?? ""}
-                                      <div class="flex items-center gap-2">
-                                        <span class="w-28 shrink-0 truncate text-[11px]" title={svc.name}>
-                                          {svc.displayName ?? svc.name}
-                                        </span>
-                                        <select
-                                          class="h-8 min-w-0 flex-1 rounded-field border bg-base-100 px-2 font-mono text-[11px] focus:border-primary focus:outline-none"
-                                          value={target}
-                                          aria-label="Image for {svc.name}"
-                                          onchange={(event) => {
-                                            imageTargets = {
-                                              ...imageTargets,
-                                              [svc.id]: (event.currentTarget as HTMLSelectElement).value,
-                                            };
-                                          }}
-                                        >
-                                          <option value="">Choose an image…</option>
-                                          {#each imageRefs as option (option)}
-                                            <option value={option}>{option}</option>
-                                          {/each}
-                                        </select>
-                                        <Button
-                                          size="sm"
-                                          disabled={!target || target === reference(image) || switching === svc.id}
-                                          onclick={() => switchTo(svc, reference(image), target)}
-                                        >
-                                          {switching === svc.id ? "Switching…" : "Switch"}
-                                        </Button>
-                                      </div>
+                                      <a href={servicePath(svc)} class="text-[12px] font-medium hover:text-primary">
+                                        {svc.displayName ?? svc.name}
+                                      </a>
+                                    {:else}
+                                      <span class="text-[12px] font-medium">{use.stack || "Host container"}</span>
                                     {/if}
-                                  {/each}
+                                    <span class="text-[10px] text-muted">
+                                      {use.containers.filter((item) => item.state === "running").length} running · {use.containers.length} total
+                                    </span>
+                                  </div>
+                                  <p
+                                    class="mt-1 truncate font-mono text-[10px] text-muted"
+                                    title={`${use.services.join(", ") || "—"} · ${use.containers.map((item) => item.container).join(", ")}`}
+                                  >
+                                    {use.services.join(", ") || "—"} · {use.containers.map((item) => item.container).join(", ")}
+                                  </p>
                                 </div>
-                                <p class="mt-1.5 text-[11px] text-muted">
-                                  Rewrites the stack's compose image and deploys it.
-                                </p>
-                              </div>
-                            {/if}
-                          </div>
+                              {/each}
+                            </div>
+                          {/if}
                         </div>
                       </td>
                     </tr>
@@ -829,6 +779,30 @@
         </div>
       </div>
     </div>
+
+  <ModalWrapper open={pullOpen} title="Pull Docker Image" onclose={() => (pullOpen = false)}>
+    {#snippet footer()}
+      <span></span>
+      <div class="flex items-center gap-2">
+        <Button variant="outline" onclick={() => (pullOpen = false)}>Cancel</Button>
+        <Button disabled={!pullRef.trim() || !!pulling} onclick={() => pull(pullRef)}>
+          {pulling ? "Pulling…" : "Pull image"}
+        </Button>
+      </div>
+    {/snippet}
+    <div class="flex flex-col gap-1.5">
+      <label class={LABEL} for="pull-image-ref">Image reference</label>
+      <Input
+        id="pull-image-ref"
+        bind:value={pullRef}
+        mono
+        placeholder="postgres:16-alpine or ghcr.io/org/app:latest"
+        autofocus
+        onkeydown={(event) => event.key === "Enter" && pullRef.trim() && !pulling && pull(pullRef)}
+      />
+      <p class="mt-1 text-[11px] text-muted">Pulled directly on the remote host via docker pull.</p>
+    </div>
+  </ModalWrapper>
   </div>
 {/if}
 
@@ -840,6 +814,20 @@
   onclose={() => (addingDatabase = false)}
   oncreate={createDatabaseService}
 />
+
+{#if addingSource && server}
+  <SourceDialog
+    open={addingSource !== null}
+    serverId={server.id}
+    kind={addingSource}
+    onclose={() => (addingSource = null)}
+    ondeploy={(slug, preview) => {
+      const entry = servicesOf(server.id).find((item) => item.name === slug);
+      if (entry) void deploy(entry);
+      void preview;
+    }}
+  />
+{/if}
 
 <AddTemplateDialog
   open={addingTemplate}

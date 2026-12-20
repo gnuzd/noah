@@ -28,6 +28,8 @@ struct Stream {
 
 struct App {
     store: Mutex<Store>,
+    /// App data dir: holds local credentials such as `github.json`.
+    data_dir: std::path::PathBuf,
     edition: Box<dyn Edition>,
     machine: machine::MachineId,
     /// Follow streams keyed by "server/service"; the child is kept so the user
@@ -83,6 +85,7 @@ async fn add_server(app: tauri::State<'_, App>, input: NewServer) -> Result<Serv
             path: input.secret.filter(|path| !path.is_empty()),
         },
         probe: None,
+        hook_host: None,
     };
     // Check the connection first: nothing is stored unless the host answers.
     let probed = save(&app, server, false)?;
@@ -119,6 +122,7 @@ async fn update_server(
         user: input.user,
         auth,
         probe: existing.probe,
+        hook_host: existing.hook_host,
     };
     save(&app, server, true)
 }
@@ -190,6 +194,7 @@ fn temp_server(input: NewServer) -> Server {
             path: input.secret.filter(|path| !path.is_empty()),
         },
         probe: None,
+        hook_host: None,
     }
 }
 
@@ -337,6 +342,79 @@ async fn check_service_room(app: &tauri::State<'_, App>, server: &Server) -> Res
     })
     .await
     .map_err(into_string)?
+}
+
+fn check_room(plan: Plan, services: u32) -> Result<(), String> {
+    license::check_can_create(
+        plan,
+        Usage {
+            servers: 0,
+            services,
+        },
+        Action::Service,
+    )
+    .map_err(into_string)
+}
+
+/// A new git service takes one slot; turning previews on needs one more for the
+/// preview service. Editing a service with previews already on never asks.
+fn check_source_service_room(
+    plan: Plan,
+    services: &[noah_core::services::ScannedService],
+    service: &str,
+    source: &noah_core::apps::Source,
+) -> Result<(), String> {
+    if plan.limits().services.is_none() {
+        return Ok(());
+    }
+    let count = services.len() as u32;
+    let existing = services.iter().find(|entry| entry.service == service);
+    match existing {
+        None => {
+            check_room(plan, count)?;
+            if source.previews {
+                check_room(plan, count + 1)?;
+            }
+        }
+        Some(entry) => {
+            let had_previews = entry
+                .source
+                .as_deref()
+                .and_then(noah_core::apps::parse_source)
+                .is_some_and(|source| source.previews);
+            if source.previews && !had_previews {
+                let has_preview = services.iter().any(|entry| {
+                    entry.service.starts_with(&format!("{service}-")) && entry.source.is_some()
+                });
+                if !has_preview {
+                    check_room(plan, count)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A preview is a service of its own, so adding one takes a plan slot.
+fn check_preview_room(
+    plan: Plan,
+    server: &Server,
+    service: &str,
+    branch: &str,
+) -> Result<(), String> {
+    if plan.limits().services.is_none() {
+        return Ok(());
+    }
+    let Some(name) = noah_core::apps::preview_name(service, branch) else {
+        return Ok(());
+    };
+    let Ok(scan) = noah_core::services::scan(server) else {
+        return Ok(());
+    };
+    if scan.services.iter().any(|entry| entry.service == name) {
+        return Ok(());
+    }
+    check_room(plan, scan.services.len() as u32)
 }
 
 /// What the Plan section shows: the plan in force, why, and what it includes.
@@ -565,15 +643,30 @@ fn deploy_service(
         let store = state.store.guard();
         find_server(&store, &id)?
     };
+    deploy_in_background(&app, &id, &server, &service);
+    Ok(())
+}
+
+/// `compose up` on a worker thread, streaming lines to `service-job` and
+/// recording the run either way.
+fn deploy_in_background(app: &tauri::AppHandle, id: &str, server: &Server, service: &str) {
+    let app = app.clone();
+    let id = id.to_string();
+    let server = server.clone();
+    let service = service.to_string();
     std::thread::spawn(move || {
-        let result = noah_core::services::deploy_stream(&server, &service, |line| {
-            emit_job(
-                &app,
-                &id,
-                &service,
-                serde_json::json!({ "action": "deploy", "line": line }),
-            )
-        });
+        let token = app
+            .try_state::<App>()
+            .and_then(|state| noah_core::github::token(&state.data_dir.join("github.json")).ok());
+        let result =
+            noah_core::services::deploy_stream(&server, &service, token.as_deref(), |line| {
+                emit_job(
+                    &app,
+                    &id,
+                    &service,
+                    serde_json::json!({ "action": "deploy", "line": line }),
+                )
+            });
         let done = match result {
             Ok((run, error)) => {
                 if let Some(state) = app.try_state::<App>() {
@@ -587,7 +680,243 @@ fn deploy_service(
         };
         emit_job(&app, &id, &service, done);
     });
+}
+
+/// Saves a git-compose or branch-built app service. The repository is synced
+/// to the chosen branch on the host; `deploy_service` then builds and starts it.
+#[tauri::command]
+async fn save_source(
+    app: tauri::State<'_, App>,
+    id: String,
+    service: String,
+    source: noah_core::apps::Source,
+    token: Option<String>,
+) -> Result<(), String> {
+    let server = {
+        let store = app.store.guard();
+        find_server(&store, &id)?
+    };
+    let dir = app.data_dir.clone();
+    let plan = plan_in_force(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let token = token.or_else(|| noah_core::github::token(&dir.join("github.json")).ok());
+        if let Ok(scan) = noah_core::services::scan(&server) {
+            check_source_service_room(plan, &scan.services, &service, &source)?;
+        }
+        noah_core::apps::save_source(&server, &service, &source, token.as_deref())
+            .map_err(into_string)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The free-plan service count for one server, so the UI can explain why a
+/// preview switch or add button is disabled before the host refuses. `None` on
+/// paid plans, and when the scan fails (the backend still enforces the limit).
+#[tauri::command]
+async fn service_room(app: tauri::State<'_, App>, id: String) -> Result<Option<u32>, String> {
+    let plan = plan_in_force(&app)?;
+    if plan.limits().services.is_none() {
+        return Ok(None);
+    }
+    let server = {
+        let store = app.store.guard();
+        find_server(&store, &id)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        noah_core::services::scan(&server)
+            .map(|scan| Some(scan.services.len() as u32))
+            .unwrap_or(None)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Installs the shared webhook receiver behind the gateway and remembers its
+/// hostname on the server, so later ticks know where hooks arrive.
+#[tauri::command]
+async fn install_hooks(app: tauri::State<'_, App>, id: String, host: String) -> Result<(), String> {
+    let server = {
+        let store = app.store.guard();
+        find_server(&store, &id)?
+    };
+    let host_checked = host.clone();
+    let server_for_work = server.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        noah_core::apps::install_hooks(&server_for_work, &host_checked)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(into_string)?;
+    app.store
+        .guard()
+        .set_hook_host(&id, Some(host.trim()))
+        .map_err(into_string)?;
     Ok(())
+}
+
+fn github_file(app: &tauri::State<'_, App>) -> std::path::PathBuf {
+    app.data_dir.join("github.json")
+}
+
+/// Rewrites a service's git credential helper with a fresh GitHub App token,
+/// because installation tokens expire after an hour. Other remotes are left alone.
+fn refresh_source_token(github: &std::path::Path, server: &Server, service: &str) {
+    let Ok(token) = noah_core::github::token(github) else {
+        return;
+    };
+    let Ok(Some(source)) = noah_core::apps::read_source(server, service) else {
+        return;
+    };
+    if noah_core::apps::github_repo(&source.repo).is_some() {
+        let _ = noah_core::apps::refresh_token(server, service, &token);
+    }
+}
+
+#[tauri::command]
+async fn github_status(
+    app: tauri::State<'_, App>,
+) -> Result<noah_core::github::GithubStatus, String> {
+    noah_core::github::status(&github_file(&app)).map_err(into_string)
+}
+
+/// Creates the GitHub App through the manifest flow (or finishes installing an
+/// existing one), opening GitHub in the browser.
+#[tauri::command]
+async fn github_connect(
+    app: tauri::State<'_, App>,
+) -> Result<noah_core::github::GithubStatus, String> {
+    let file = github_file(&app);
+    tauri::async_runtime::spawn_blocking(move || noah_core::github::connect(&file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(into_string)
+}
+
+#[tauri::command]
+async fn github_refresh(
+    app: tauri::State<'_, App>,
+) -> Result<noah_core::github::GithubStatus, String> {
+    let file = github_file(&app);
+    tauri::async_runtime::spawn_blocking(move || noah_core::github::refresh(&file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(into_string)
+}
+
+#[tauri::command]
+async fn github_disconnect(
+    app: tauri::State<'_, App>,
+) -> Result<noah_core::github::GithubStatus, String> {
+    let file = github_file(&app);
+    tauri::async_runtime::spawn_blocking(move || noah_core::github::disconnect(&file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(into_string)
+}
+
+#[tauri::command]
+async fn github_repos(
+    app: tauri::State<'_, App>,
+) -> Result<Vec<noah_core::github::GithubRepo>, String> {
+    let file = github_file(&app);
+    tauri::async_runtime::spawn_blocking(move || noah_core::github::repos(&file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(into_string)
+}
+
+#[tauri::command]
+async fn github_branches(app: tauri::State<'_, App>, repo: String) -> Result<Vec<String>, String> {
+    let file = github_file(&app);
+    tauri::async_runtime::spawn_blocking(move || noah_core::github::branches(&file, &repo))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(into_string)
+}
+
+/// Creates/updates the repository webhook using the connected GitHub App and
+/// stores a fresh shared secret on the host. No token is typed by the user.
+#[tauri::command]
+async fn enable_github_deploy(
+    app: tauri::State<'_, App>,
+    id: String,
+    service: String,
+    host: String,
+) -> Result<(), String> {
+    let server = {
+        let store = app.store.guard();
+        find_server(&store, &id)?
+    };
+    let file = github_file(&app);
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let token = noah_core::github::token(&file).map_err(into_string)?;
+        let source = noah_core::apps::read_source(&server, &service)
+            .map_err(into_string)?
+            .ok_or_else(|| format!("{service} is not built from a repository"))?;
+        let secret = noah_core::github::generate_secret();
+        noah_core::apps::set_hook_secret(&server, &service, &secret).map_err(into_string)?;
+        noah_core::apps::connect_github(&server, &service, &source, &host, &secret, &token)
+            .map_err(into_string)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Drains the webhook receiver's queue: pushes to the configured branch
+/// deploy the main service when auto-deploy is on, and pull requests targeting
+/// that branch deploy a preview when previews are on.
+fn run_hooks(handle: &tauri::AppHandle) {
+    let Some(state) = handle.try_state::<App>() else {
+        return;
+    };
+    let plan = match plan_in_force(&state) {
+        Ok(plan) => plan,
+        Err(_) => return,
+    };
+    let servers = match state.store.guard().servers() {
+        Ok(servers) => servers,
+        Err(_) => return,
+    };
+    for server in servers {
+        if server.hook_host.is_none() {
+            continue;
+        }
+        let queued = match noah_core::apps::take_queued_branches(&server) {
+            Ok(queued) => queued,
+            Err(_) => continue,
+        };
+        for hook in queued {
+            let Some(source) = noah_core::apps::read_source(&server, &hook.service)
+                .ok()
+                .flatten()
+            else {
+                continue;
+            };
+            match hook.base {
+                Some(base) => {
+                    if base != source.branch || !source.previews {
+                        continue;
+                    }
+                    if check_preview_room(plan, &server, &hook.service, &hook.branch).is_err() {
+                        continue;
+                    }
+                    refresh_source_token(&github_file(&state), &server, &hook.service);
+                    if let Ok(preview) =
+                        noah_core::apps::save_preview(&server, &hook.service, &hook.branch)
+                    {
+                        deploy_in_background(handle, &server.id, &server, &preview);
+                    }
+                }
+                None => {
+                    if hook.branch == source.branch && source.auto_deploy {
+                        deploy_in_background(handle, &server.id, &server, &hook.service);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -957,6 +1286,7 @@ pub fn run(edition: Box<dyn Edition>) {
             let store = Store::open(&dir.join("noah.db"))?;
             app.manage(App {
                 store: Mutex::new(store),
+                data_dir: dir.clone(),
                 edition,
                 machine,
                 streams: Mutex::new(std::collections::HashMap::new()),
@@ -967,6 +1297,13 @@ pub fn run(edition: Box<dyn Edition>) {
                 loop {
                     sample_stacks(&handle.state::<App>());
                     std::thread::sleep(std::time::Duration::from_secs(60));
+                }
+            });
+            let hooks_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                loop {
+                    run_hooks(&hooks_handle);
+                    std::thread::sleep(std::time::Duration::from_secs(30));
                 }
             });
             let refresh_handle = app.handle().clone();
@@ -1001,6 +1338,16 @@ pub fn run(edition: Box<dyn Edition>) {
             server_metrics,
             service_metrics,
             deploy_service,
+            save_source,
+            service_room,
+            install_hooks,
+            github_status,
+            github_connect,
+            github_disconnect,
+            github_refresh,
+            github_repos,
+            github_branches,
+            enable_github_deploy,
             restart_service,
             stop_service,
             start_service,

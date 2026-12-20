@@ -1,3 +1,5 @@
+pub mod apps;
+pub mod github;
 pub mod hostkey;
 pub mod license;
 pub mod machine;
