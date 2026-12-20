@@ -48,7 +48,6 @@
     servicePath,
     servicesOf,
     slugify,
-    switchImage,
     syncServices,
     type Service,
     type ServiceKind,
@@ -117,8 +116,6 @@
   let pulling = $state<string | null>(null);
   let expanded = $state<string | null>(null);
   let pullRef = $state("");
-  let switching = $state<string | null>(null);
-  let imageTargets = $state<Record<string, string>>({});
   const unused = $derived(images.filter((image) => image.unused));
 
   async function loadImages() {
@@ -138,9 +135,6 @@
   /** `repo:tag` is what a registry is asked for; a dangling image has none. */
   const reference = (image: Image) =>
     image.repo === "<none>" ? "" : `${image.repo}:${image.tag}`;
-  const imageRefs = $derived(
-    [...new Set(images.map(reference).filter((name) => name))].sort(),
-  );
 
   type ImageStackUse = { stack: string; services: string[]; containers: ImageUse[] };
   function imageStacks(image: Image): ImageStackUse[] {
@@ -171,27 +165,12 @@
     pulling = ref;
     try {
       await pullImage(server, ref);
-      toast.success(`${ref} pulled — switch a stack below or deploy when you want it to run`);
+      toast.success(`${ref} pulled — update a stack's image and deploy to use it`);
       await loadImages();
     } catch (error) {
       toast.error(String(error));
     } finally {
       pulling = null;
-    }
-  }
-
-  async function switchTo(service: Service, from: string, to: string) {
-    if (!server || switching || !to || !from || to === from) return;
-    switching = service.id;
-    try {
-      await switchImage(service, from, to);
-      toast.success(`${service.displayName ?? service.name} switched to ${to} — deploying`);
-      expanded = null;
-      await loadImages();
-    } catch (error) {
-      toast.error(String(error));
-    } finally {
-      switching = null;
     }
   }
 
@@ -624,7 +603,7 @@
                 <RefreshCw size={13} /> {loadingImages ? "Reading…" : "Refresh"}
               </Button>
               <Button
-                variant="ghost"
+                variant={picked.length > 0 ? "danger" : "ghost"}
                 size="sm"
                 disabled={removingImages || picked.length === 0}
                 onclick={() => deleteImages(picked)}
@@ -632,6 +611,21 @@
                 <Trash2 size={13} /> Delete selected
               </Button>
             </div>
+          </div>
+          <div class="flex items-center gap-2 border-b px-4 py-2">
+            <Input
+              bind:value={pullRef}
+              mono
+              placeholder="Pull image, e.g. postgres:16"
+              class="max-w-sm flex-1"
+            />
+            <Button size="sm" disabled={!pullRef.trim() || !!pulling} onclick={() => pull(pullRef)}>
+              {#if pulling === pullRef.trim()}
+                <RefreshCw size={13} class="animate-spin" /> Pulling…
+              {:else}
+                <ArrowDownToLine size={13} /> Pull
+              {/if}
+            </Button>
           </div>
           {#if images.length === 0}
             <p class="px-4 py-6 text-[12px] text-muted">
@@ -715,6 +709,7 @@
                           disabled={removingImages || used}
                           title={used ? "A container still runs from this image" : "Delete this image"}
                           aria-label="Delete {image.repo}:{image.tag}"
+                          class="hover:text-error"
                           onclick={() => deleteImages([image.id])}
                         >
                           <Trash2 size={13} />
@@ -725,105 +720,37 @@
                   {#if expanded === image.id}
                     <tr class="border-b border-base-300/60 bg-base-200/30 last:border-0">
                       <td colspan="5" class="px-4 py-3">
-                        <div class="grid gap-4 lg:grid-cols-2">
-                          <div>
-                            <p class={LABEL}>Used by</p>
-                            {#if image.usedBy.length === 0}
-                              <p class="mt-2 text-[11px] text-muted">No container is using this image.</p>
-                            {:else}
-                              <div class="mt-2 flex flex-col gap-2">
-                                {#each imageStacks(image) as use (use.stack)}
-                                  {@const svc = serviceNamed(use.stack)}
-                                  <div class="rounded-field border bg-base-100 px-2.5 py-2">
-                                    <div class="flex items-center justify-between gap-2">
-                                      {#if svc}
-                                        <a href={servicePath(svc)} class="text-[12px] font-medium hover:text-primary">
-                                          {svc.displayName ?? svc.name}
-                                        </a>
-                                      {:else}
-                                        <span class="text-[12px] font-medium">{use.stack || "Host container"}</span>
-                                      {/if}
-                                      <span class="text-[10px] text-muted">
-                                        {use.containers.filter((item) => item.state === "running").length} running · {use.containers.length} total
-                                      </span>
-                                    </div>
-                                    <p
-                                      class="mt-1 truncate font-mono text-[10px] text-muted"
-                                      title={`${use.services.join(", ") || "—"} · ${use.containers.map((item) => item.container).join(", ")}`}
-                                    >
-                                      {use.services.join(", ") || "—"} · {use.containers.map((item) => item.container).join(", ")}
-                                    </p>
-                                  </div>
-                                {/each}
-                              </div>
-                            {/if}
-                          </div>
-                          <div class="flex flex-col gap-3">
-                            <div>
-                              <p class={LABEL}>Pull another version</p>
-                              <div class="mt-2 flex gap-2">
-                                <Input bind:value={pullRef} mono placeholder="registry/image:tag" />
-                                <Button
-                                  size="sm"
-                                  disabled={!pullRef.trim() || !!pulling}
-                                  onclick={() => pull(pullRef)}
-                                >
-                                  {#if pulling === pullRef.trim()}
-                                    <RefreshCw size={13} class="animate-spin" /> Pulling…
-                                  {:else}
-                                    <ArrowDownToLine size={13} /> Pull
-                                  {/if}
-                                </Button>
-                              </div>
-                              <p class="mt-1.5 text-[11px] text-muted">
-                                Pulls the reference here, then switch a stack below or deploy it.
-                              </p>
-                            </div>
-                            {#if image.usedBy.length > 0 && reference(image)}
-                              <div>
-                                <p class={LABEL}>Switch stack image</p>
-                                <div class="mt-2 flex flex-col gap-2">
-                                  {#each imageStacks(image) as use (use.stack)}
-                                    {@const svc = serviceNamed(use.stack)}
+                        <div>
+                          <p class={LABEL}>Used by</p>
+                          {#if image.usedBy.length === 0}
+                            <p class="mt-2 text-[11px] text-muted">No container is using this image.</p>
+                          {:else}
+                            <div class="mt-2 flex flex-col gap-2">
+                              {#each imageStacks(image) as use (use.stack)}
+                                {@const svc = serviceNamed(use.stack)}
+                                <div class="rounded-field border bg-base-100 px-2.5 py-2">
+                                  <div class="flex items-center justify-between gap-2">
                                     {#if svc}
-                                      {@const target = imageTargets[svc.id] ?? ""}
-                                      <div class="flex items-center gap-2">
-                                        <span class="w-28 shrink-0 truncate text-[11px]" title={svc.name}>
-                                          {svc.displayName ?? svc.name}
-                                        </span>
-                                        <select
-                                          class="h-8 min-w-0 flex-1 rounded-field border bg-base-100 px-2 font-mono text-[11px] focus:border-primary focus:outline-none"
-                                          value={target}
-                                          aria-label="Image for {svc.name}"
-                                          onchange={(event) => {
-                                            imageTargets = {
-                                              ...imageTargets,
-                                              [svc.id]: (event.currentTarget as HTMLSelectElement).value,
-                                            };
-                                          }}
-                                        >
-                                          <option value="">Choose an image…</option>
-                                          {#each imageRefs as option (option)}
-                                            <option value={option}>{option}</option>
-                                          {/each}
-                                        </select>
-                                        <Button
-                                          size="sm"
-                                          disabled={!target || target === reference(image) || switching === svc.id}
-                                          onclick={() => switchTo(svc, reference(image), target)}
-                                        >
-                                          {switching === svc.id ? "Switching…" : "Switch"}
-                                        </Button>
-                                      </div>
+                                      <a href={servicePath(svc)} class="text-[12px] font-medium hover:text-primary">
+                                        {svc.displayName ?? svc.name}
+                                      </a>
+                                    {:else}
+                                      <span class="text-[12px] font-medium">{use.stack || "Host container"}</span>
                                     {/if}
-                                  {/each}
+                                    <span class="text-[10px] text-muted">
+                                      {use.containers.filter((item) => item.state === "running").length} running · {use.containers.length} total
+                                    </span>
+                                  </div>
+                                  <p
+                                    class="mt-1 truncate font-mono text-[10px] text-muted"
+                                    title={`${use.services.join(", ") || "—"} · ${use.containers.map((item) => item.container).join(", ")}`}
+                                  >
+                                    {use.services.join(", ") || "—"} · {use.containers.map((item) => item.container).join(", ")}
+                                  </p>
                                 </div>
-                                <p class="mt-1.5 text-[11px] text-muted">
-                                  Rewrites the stack's compose image and deploys it.
-                                </p>
-                              </div>
-                            {/if}
-                          </div>
+                              {/each}
+                            </div>
+                          {/if}
                         </div>
                       </td>
                     </tr>
