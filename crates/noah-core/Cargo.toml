@@ -15,7 +15,7 @@ base64 = "0.22"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 getrandom = "0.2"
 hmac = "0.12"
-jsonwebtoken = "9"
+jsonwebtoken = "10"
 machine-uid = "=0.6.0"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
