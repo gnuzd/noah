@@ -116,7 +116,12 @@
   let pulling = $state<string | null>(null);
   let expanded = $state<string | null>(null);
   let pullRef = $state("");
+  let pullOpen = $state(false);
   const unused = $derived(images.filter((image) => image.unused));
+  const pickedAllUnused = $derived(
+    picked.length > 0 &&
+      picked.every((id) => images.find((image) => image.id === id)?.unused === true),
+  );
 
   async function loadImages() {
     if (!server || loadingImages) return;
@@ -124,7 +129,7 @@
     try {
       images = await serverImages(server);
       // An id that just went away must not stay selected.
-      picked = picked.filter((id) => images.some((image) => image.id === id));
+      picked = picked.filter((id) => images.some((image) => image.id === id && image.unused));
     } catch (error) {
       toast.error(String(error));
     } finally {
@@ -166,6 +171,8 @@
     try {
       await pullImage(server, ref);
       toast.success(`${ref} pulled — update a stack's image and deploy to use it`);
+      pullOpen = false;
+      pullRef = "";
       await loadImages();
     } catch (error) {
       toast.error(String(error));
@@ -605,27 +612,16 @@
               <Button
                 variant={picked.length > 0 ? "danger" : "ghost"}
                 size="sm"
-                disabled={removingImages || picked.length === 0}
+                disabled={removingImages || !pickedAllUnused}
+                title={pickedAllUnused ? "Delete selected unused images" : "Only unused images can be deleted"}
                 onclick={() => deleteImages(picked)}
               >
                 <Trash2 size={13} /> Delete selected
               </Button>
+              <Button variant="ghost" size="sm" onclick={() => (pullOpen = true)}>
+                <ArrowDownToLine size={13} /> Pull image
+              </Button>
             </div>
-          </div>
-          <div class="flex items-center gap-2 border-b px-4 py-2">
-            <Input
-              bind:value={pullRef}
-              mono
-              placeholder="Pull image, e.g. postgres:16"
-              class="max-w-sm flex-1"
-            />
-            <Button size="sm" disabled={!pullRef.trim() || !!pulling} onclick={() => pull(pullRef)}>
-              {#if pulling === pullRef.trim()}
-                <RefreshCw size={13} class="animate-spin" /> Pulling…
-              {:else}
-                <ArrowDownToLine size={13} /> Pull
-              {/if}
-            </Button>
           </div>
           {#if images.length === 0}
             <p class="px-4 py-6 text-[12px] text-muted">
@@ -652,7 +648,12 @@
                         type="checkbox"
                         class="size-3.5 accent-primary align-middle"
                         checked={picked.includes(image.id)}
-                        disabled={removingImages || image.gateway}
+                        disabled={removingImages || image.gateway || used}
+                        title={used
+                          ? "A container still runs from this image"
+                          : image.gateway
+                            ? "The gateway image cannot be deleted"
+                            : "Select this unused image"}
                         aria-label="Select {image.repo}:{image.tag}"
                         onchange={() =>
                           (picked = picked.includes(image.id)
@@ -778,6 +779,30 @@
         </div>
       </div>
     </div>
+
+  <ModalWrapper open={pullOpen} title="Pull Docker Image" onclose={() => (pullOpen = false)}>
+    {#snippet footer()}
+      <span></span>
+      <div class="flex items-center gap-2">
+        <Button variant="outline" onclick={() => (pullOpen = false)}>Cancel</Button>
+        <Button disabled={!pullRef.trim() || !!pulling} onclick={() => pull(pullRef)}>
+          {pulling ? "Pulling…" : "Pull image"}
+        </Button>
+      </div>
+    {/snippet}
+    <div class="flex flex-col gap-1.5">
+      <label class={LABEL} for="pull-image-ref">Image reference</label>
+      <Input
+        id="pull-image-ref"
+        bind:value={pullRef}
+        mono
+        placeholder="postgres:16-alpine or ghcr.io/org/app:latest"
+        autofocus
+        onkeydown={(event) => event.key === "Enter" && pullRef.trim() && !pulling && pull(pullRef)}
+      />
+      <p class="mt-1 text-[11px] text-muted">Pulled directly on the remote host via docker pull.</p>
+    </div>
+  </ModalWrapper>
   </div>
 {/if}
 

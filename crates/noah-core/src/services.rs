@@ -302,11 +302,20 @@ pub fn remove_images(server: &Server, ids: &[String]) -> Result<()> {
     let all = images(server)?;
     for id in ids {
         let bare = id.trim().trim_start_matches("sha256:");
-        if all
+        let Some(image) = all
             .iter()
-            .any(|image| image.gateway && image.id.trim_start_matches("sha256:") == bare)
-        {
+            .find(|image| image.id.trim_start_matches("sha256:") == bare)
+        else {
+            continue;
+        };
+        if image.gateway {
             bail!("the gateway runs from that image; removing it would stop every hostname");
+        }
+        if !image.unused {
+            bail!(
+                "{} is still used by a container; stop or remove it first",
+                image.id
+            );
         }
     }
     let list: Vec<String> = ids.iter().map(|id| format!("'{}'", id.trim())).collect();
