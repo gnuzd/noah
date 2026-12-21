@@ -8,11 +8,28 @@
       "package-name": "noah",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        { "type": "json", "path": "app/package.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "app/src-tauri/tauri.conf.json", "jsonpath": "$.version" },
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
-        { "type": "toml", "path": "app/src-tauri/Cargo.toml", "jsonpath": "$.package.version" }
-      ]
+        {
+          "type": "json",
+          "path": "app/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "app/src-tauri/tauri.conf.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "app/src-tauri/Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ],
+      "release-as": "1.0.0"
     }
   }
 }
