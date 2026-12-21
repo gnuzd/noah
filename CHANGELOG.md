@@ -1,3 +1,25 @@
 # Changelog
 
+## [1.0.0](https://github.com/gnuzd/noah/compare/v0.8.0...v1.0.0) (2026-12-21)
+
+
+### Features
+
+* add boot extension slot for app-start prompts ([d085746](https://github.com/gnuzd/noah/commit/d0857469b0db7b8c4393b743cb63da43cf63a209))
+* deploy services from git repos and branch PR previews ([4730361](https://github.com/gnuzd/noah/commit/47303612b02ebfdb7588861ba7105da2c7185be9))
+* deploy services from git repos and branch PR previews ([666e28c](https://github.com/gnuzd/noah/commit/666e28c173e005cfb2275c3ed03bdfbf8490a95a))
+* host bootstrap docs and boot extension slot ([9410681](https://github.com/gnuzd/noah/commit/9410681d0710f7c7a09bfdbd383eca3cb257dc39))
+* **ui:** pull image modal and guard deletion of used images ([f55b4ee](https://github.com/gnuzd/noah/commit/f55b4eec7a71914d90004ce5f615555974139d5f))
+
+
+### Bug Fixes
+
+* edition-aware sidebar footer and title bar version ([3d1c872](https://github.com/gnuzd/noah/commit/3d1c8727e14e80585eb892aca121c08d4ef73420))
+* **ui:** compact official plan footer into one button ([84e278f](https://github.com/gnuzd/noah/commit/84e278f7624639351a8e3df3a44f45c980d0fb52))
+* **ui:** keep settings gear and show plan summary in official footer ([9731f05](https://github.com/gnuzd/noah/commit/9731f05687d3a6ae5fabc172e2dad999779a7225))
+* **ui:** show plan only in official build and move version to title bar ([22ff605](https://github.com/gnuzd/noah/commit/22ff60512e96b6960b2d3edc28171617e4f0b6f3))
+* **ui:** simplify image pull flow and remove manual stack switch ([07c448d](https://github.com/gnuzd/noah/commit/07c448d4277e1d9728ba60d7ecdb2140c78f5319))
+
+## Changelog
+
 Notable changes to Noah are recorded here.
