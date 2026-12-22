@@ -92,6 +92,7 @@
                   variant="ghost"
                   size="sm"
                   class="h-6 px-1.5 text-[11px]"
+                  disabled={working()}
                   onclick={() => toast.success(`Restarting ${container.name}`)}
                 >
                   <RotateCw size={12} />

@@ -13,6 +13,7 @@
   } from "@lucide/svelte";
   import { untrack } from "svelte";
   import { goto } from "$app/navigation";
+  import { slide } from "svelte/transition";
   import { page } from "$app/state";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -720,8 +721,9 @@
                   </tr>
                   {#if expanded === image.id}
                     <tr class="border-b border-base-300/60 bg-base-200/30 last:border-0">
-                      <td colspan="5" class="px-4 py-3">
-                        <div>
+                      <td colspan="5" class="p-0">
+                        <div transition:slide={{ duration: 180 }}>
+                        <div class="px-4 py-3">
                           <p class={LABEL}>Used by</p>
                           {#if image.usedBy.length === 0}
                             <p class="mt-2 text-[11px] text-muted">No container is using this image.</p>
@@ -752,6 +754,7 @@
                               {/each}
                             </div>
                           {/if}
+                        </div>
                         </div>
                       </td>
                     </tr>

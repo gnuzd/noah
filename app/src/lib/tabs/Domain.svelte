@@ -130,7 +130,7 @@
               placeholder="you@example.com"
               aria-label="Email for Let's Encrypt"
             />
-            <Button size="sm" disabled={installing} onclick={setup}>
+            <Button size="sm" disabled={installing || busy(service)} onclick={setup}>
               {installing ? "Installing…" : "Install gateway"}
             </Button>
           </div>
@@ -211,7 +211,7 @@
                 {:else}
                   <button
                     class="inline-flex h-5 items-center gap-1 rounded-field border border-warning/40 bg-warning/10 px-1.5 text-[11px] font-semibold text-warning transition-colors hover:bg-warning/20 disabled:opacity-60"
-                    disabled={domain.dns === "pending"}
+                    disabled={domain.dns === "pending" || busy(service)}
                     title="Resolve the name from the server and compare with its IP"
                     onclick={() => verifyHost(service, domain.host)}
                   >

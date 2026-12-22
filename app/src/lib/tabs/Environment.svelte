@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "$lib/components/ui/Button.svelte";
   import CodeEditor from "$lib/components/CodeEditor.svelte";
-  import { deploy, envText, parseEnv, writeEnv } from "$lib/store.svelte";
+  import { busy, deploy, envText, parseEnv, working, writeEnv } from "$lib/store.svelte";
   import type { Service } from "$lib/store.svelte";
   import { toast } from "$lib/utils/toast.svelte";
   import { CARD, CARD_HEAD, HINT } from "$lib/ui";
@@ -23,7 +23,7 @@
     bulk = envText(rows);
     saving = true;
     try {
-      await writeEnv(service);
+      await working(service, () => writeEnv(service));
       await deploy(service);
       toast.success("Environment saved — .env written (0600), containers recreated");
     } catch (error) {
@@ -43,7 +43,7 @@
   </div>
 
   <div class="h-[360px] {saving ? 'pointer-events-none opacity-60' : ''}">
-    <CodeEditor bind:value={bulk} readOnly={saving} language="env" />
+    <CodeEditor bind:value={bulk} readOnly={saving || busy(service)} language="env" />
   </div>
 
   <p class="border-t px-4 py-2.5 text-[11px] leading-4 text-muted">
@@ -55,7 +55,7 @@
 
   <div class="flex items-center justify-between gap-3 border-t px-4 py-2.5">
     <p class="text-[11px] text-muted">Saving recreates the container so the new values apply.</p>
-    <Button size="sm" disabled={saving} onclick={save}>
+    <Button size="sm" disabled={saving || busy(service)} onclick={save}>
       {saving ? "Saving…" : "Save environment"}
     </Button>
   </div>

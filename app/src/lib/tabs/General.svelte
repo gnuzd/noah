@@ -20,6 +20,7 @@
     serverById,
     targetsOf,
     writeEnv,
+    working,
   } from "$lib/store.svelte";
   import type { Service } from "$lib/store.svelte";
   import { toast } from "$lib/utils/toast.svelte";
@@ -133,7 +134,7 @@
   <div class="{CARD} mb-3">
     <div class="{CARD_HEAD}">
       <p class="text-[12px] font-medium">Source</p>
-      <Button variant="ghost" size="sm" onclick={() => (editingSource = true)}>Edit</Button>
+      <Button variant="ghost" size="sm" disabled={busy(service)} onclick={() => (editingSource = true)}>Edit</Button>
     </div>
     <div class="{CARD_BODY} grid grid-cols-2 gap-2 text-[11px]">
       <div><p class={LABEL}>Repository</p><p class="truncate font-mono">{service.source.repo}</p></div>
@@ -194,17 +195,21 @@
             onclick={async () => {
               saving = true;
               try {
-                const before = new Set(service.env.map((row) => row.key));
-                yaml = absorbComposeEnv(service, yaml);
-                const moved = service.env.filter((row) => !before.has(row.key)).length;
-                // .env first, so the compose up below can fill every ${KEY}.
-                await writeEnv(service);
-                await saveCompose(service, yaml);
-                toast.success(
-                  moved
-                    ? `compose.yml written — ${moved} environment ${moved === 1 ? "value" : "values"} moved to .env`
-                    : "compose.yml written — stack reconciled",
-                );
+                // Mark busy before the first await so the header Deploy button
+                // cannot start a second compose up while this one is running.
+                await working(service, async () => {
+                  const before = new Set(service.env.map((row) => row.key));
+                  yaml = absorbComposeEnv(service, yaml);
+                  const moved = service.env.filter((row) => !before.has(row.key)).length;
+                  // .env first, so the compose up below can fill every ${KEY}.
+                  await writeEnv(service);
+                  await saveCompose(service, yaml);
+                  toast.success(
+                    moved
+                      ? `compose.yml written — ${moved} environment ${moved === 1 ? "value" : "values"} moved to .env`
+                      : "compose.yml written — stack reconciled",
+                  );
+                });
               } catch (failure) {
                 toast.error(String(failure));
               } finally {
@@ -244,12 +249,13 @@
           <span class={HINT}>{marker.engine} · {access}</span>
         </div>
         <div class="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onclick={() => (revealed = !revealed)}>
+          <Button variant="ghost" size="sm" disabled={busy(service)} onclick={() => (revealed = !revealed)}>
             {revealed ? "Hide password" : "Show password"}
           </Button>
           <Button
             variant="outline"
             size="sm"
+            disabled={busy(service)}
             onclick={async () => {
               await navigator.clipboard.writeText(url);
               toast.success(revealed ? "Connection string copied" : "Copied — it includes the password");
@@ -362,7 +368,7 @@
       <p class="text-[12px] font-medium">Runtime</p>
     </div>
     <div class={CARD_BODY + " flex flex-col gap-3"}>
-      <fieldset class="contents" disabled={savingRuntime}>
+      <fieldset class="contents" disabled={savingRuntime || busy(service)}>
       <div class="grid grid-cols-2 gap-3">
         <div>
           <p class={LABEL}>Restart policy</p>
