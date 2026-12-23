@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 pub struct Source {
     /// `compose-git` or `app`
     pub kind: String,
+    /// Display name shown in the app; empty falls back to the service slug.
+    #[serde(default)]
+    pub name: String,
     pub repo: String,
     #[serde(default = "main_branch")]
     pub branch: String,
@@ -67,6 +70,9 @@ impl Source {
             )
         {
             bail!("unknown build mode");
+        }
+        if self.name.len() > 80 || self.name.chars().any(|c| c.is_control()) {
+            bail!("name must be 80 characters or fewer without control characters");
         }
         valid_repo(&self.repo)?;
         valid_branch(&self.branch)?;
@@ -202,7 +208,7 @@ pub fn sync_script(
     token: Option<&str>,
     copy_askpass_from: Option<&str>,
 ) -> String {
-    let repo = source.repo.trim();
+    let repo = clone_url(&source.repo);
     let branch = source.branch.trim();
     let mut script = String::new();
     if let Some(from) = copy_askpass_from {
@@ -223,6 +229,18 @@ pub fn sync_script(
         "if [ -d '{dir}/src/.git' ]; then\n  cd '{dir}/src'\n  git remote set-url origin '{repo}'\n  git fetch --depth 1 origin '{branch}'\n  git checkout -B '{branch}' 'origin/{branch}'\n  git reset --hard 'origin/{branch}'\nelse\n  rm -rf '{dir}/src'\n  git clone --depth 1 --branch '{branch}' '{repo}' '{dir}/src'\nfi\n"
     ));
     script
+}
+
+/// GitHub slugs picked from the app's repo list are stored as `owner/name`;
+/// git needs the full HTTPS URL to clone a private repository.
+fn clone_url(repo: &str) -> String {
+    let repo = repo.trim();
+    if !repo.contains("://") && !repo.contains('@') && !repo.contains(':') {
+        if let Some((owner, name)) = github_repo(repo) {
+            return format!("https://github.com/{owner}/{name}.git");
+        }
+    }
+    repo.to_string()
 }
 
 /// Shell snippet that writes the GIT_ASKPASS helper for a repository token.
@@ -571,12 +589,13 @@ fn parse_queued(stdout: &str) -> Vec<QueuedHook> {
 
 /// Owner and repository of a GitHub URL, for creating the webhook.
 pub fn github_repo(repo: &str) -> Option<(String, String)> {
-    let path = repo
-        .trim()
-        .trim_end_matches('/')
-        .trim_end_matches(".git")
-        .rsplit_once("github.com")
-        .map(|(_, rest)| rest.trim_start_matches([':', '/']))?;
+    let repo = repo.trim().trim_end_matches('/').trim_end_matches(".git");
+    let path = if repo.matches('/').count() == 1 && !repo.contains(':') {
+        repo
+    } else {
+        repo.rsplit_once("github.com")
+            .map(|(_, rest)| rest.trim_start_matches([':', '/']))?
+    };
     let (owner, name) = path.split_once('/')?;
     if owner.is_empty()
         || name.is_empty()
@@ -623,6 +642,7 @@ mod tests {
     fn app() -> Source {
         Source {
             kind: "app".into(),
+            name: String::new(),
             repo: "https://github.com/acme/web".into(),
             branch: "main".into(),
             compose: String::new(),
@@ -662,6 +682,19 @@ mod tests {
         assert!(valid_branch("--upload-pack=x").is_err());
         assert!(valid_branch("a b").is_err());
         assert!(valid_repo("https://github.com/acme/web.git").is_ok());
+    }
+
+    #[test]
+    fn accepts_a_display_name_and_round_trips_it() {
+        let mut s = app();
+        s.name = "Noah Server".into();
+        assert!(s.validate().is_ok());
+        let marker = serde_json::to_string(&s).unwrap();
+        assert!(marker.contains("\"name\":\"Noah Server\""));
+        let parsed: Source = serde_json::from_str(&marker).unwrap();
+        assert_eq!(parsed.name, "Noah Server");
+        s.name = "bad\nname".into();
+        assert!(s.validate().is_err());
     }
 
     #[test]
@@ -716,6 +749,12 @@ mod tests {
         assert_eq!(
             github_repo("https://github.com/acme/web.git"),
             Some(("acme".into(), "web".into()))
+        );
+        assert_eq!(github_repo("acme/web"), Some(("acme".into(), "web".into())));
+        assert_eq!(clone_url("acme/web"), "https://github.com/acme/web.git");
+        assert_eq!(
+            clone_url("https://github.com/acme/web.git"),
+            "https://github.com/acme/web.git"
         );
         assert_eq!(
             github_repo("git@github.com:acme/web-ui.git"),

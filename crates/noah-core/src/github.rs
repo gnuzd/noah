@@ -40,7 +40,6 @@ pub struct GithubRepo {
     pub full_name: String,
     pub default_branch: String,
     pub private: bool,
-    #[serde(rename = "clone_url")]
     pub clone_url: String,
 }
 
@@ -649,6 +648,21 @@ mod tests {
         let after = disconnect(&path).unwrap();
         assert!(!path.exists());
         assert!(!after.connected);
+    }
+
+    #[test]
+    fn repo_list_uses_camel_case_clone_url() {
+        let repo = GithubRepo {
+            full_name: "acme/web".into(),
+            default_branch: "main".into(),
+            private: true,
+            clone_url: "https://github.com/acme/web.git".into(),
+        };
+        let value = serde_json::to_value(repo).unwrap();
+        assert_eq!(value["fullName"], "acme/web");
+        assert_eq!(value["defaultBranch"], "main");
+        assert_eq!(value["cloneUrl"], "https://github.com/acme/web.git");
+        assert!(value.get("clone_url").is_none());
     }
 
     #[test]

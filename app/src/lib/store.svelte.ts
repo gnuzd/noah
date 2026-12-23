@@ -803,6 +803,7 @@ function fromScan(serverId: string, row: ScannedService): Service {
     id: serviceIdFor(serverId, row.service),
     serverId,
     name: row.service,
+    displayName: source?.name?.trim() || undefined,
     kind: source ? (source.kind === "app" ? "application" : "compose") : database ? "database" : "compose",
     status: containers.some((container) => container.state === "running") ? "running" : "stopped",
     image: database ? imageFor(database.engineId, database.version) : "—",

@@ -32,6 +32,8 @@ export type ApiServer = {
 /** A git-compose or branch-built application service, stored on the host. */
 export type Source = {
   kind: "compose-git" | "app";
+  /** Display name shown in the app; absent falls back to the service slug. */
+  name?: string;
   repo: string;
   branch: string;
   compose: string;
