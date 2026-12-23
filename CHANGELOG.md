@@ -5,6 +5,16 @@
 
 ### Bug Fixes
 
+* enable jsonwebtoken crypto provider ([6d09bd5](https://github.com/gnuzd/noah/commit/6d09bd5f2e4b1f35c58a4fcffb2922e99f9a0c1a))
+* enable jsonwebtoken rust_crypto provider ([eafbaf9](https://github.com/gnuzd/noah/commit/eafbaf90195aece7ab2a04c5058d8d31a88ad2ff))
+* staged service/domain progress, busy-state actions, image slide ([809ab82](https://github.com/gnuzd/noah/commit/809ab82d1bc2779c3ef9259445fd9b612c774028))
+* staged service/domain progress, busy-state actions, image slide ([0dbb7bd](https://github.com/gnuzd/noah/commit/0dbb7bdaa71d1abe678a210375f0788e7ae90463))
+
+## [1.0.0](https://github.com/gnuzd/noah/compare/v1.0.0...v1.0.0) (2026-12-23)
+
+
+### Bug Fixes
+
 * staged service/domain progress, busy-state actions, image slide ([809ab82](https://github.com/gnuzd/noah/commit/809ab82d1bc2779c3ef9259445fd9b612c774028))
 * staged service/domain progress, busy-state actions, image slide ([0dbb7bd](https://github.com/gnuzd/noah/commit/0dbb7bdaa71d1abe678a210375f0788e7ae90463))
 
