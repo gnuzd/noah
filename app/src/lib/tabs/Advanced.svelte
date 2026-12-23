@@ -140,6 +140,7 @@
                 <p class={LABEL}>Memory limit</p>
                 <Dropdown
                   class="mt-1"
+                  disabled={busy(service)}
                   options={optionsWith(MEMORY_LIMITS, resources[name].memory)}
                   bind:value={resources[name].memory}
                 />
@@ -148,6 +149,7 @@
                 <p class={LABEL}>CPU limit</p>
                 <Dropdown
                   class="mt-1"
+                  disabled={busy(service)}
                   options={optionsWith(CPU_LIMITS, resources[name].cpus, (value) => `${value} vCPU`)}
                   bind:value={resources[name].cpus}
                 />
@@ -156,6 +158,7 @@
                 <p class={LABEL}>Disk size limit</p>
                 <Dropdown
                   class="mt-1"
+                  disabled={busy(service)}
                   options={[
                     { value: "", label: "no limit" },
                     ...optionsWith(DISK_LIMITS, resources[name].disk),
@@ -193,7 +196,7 @@
         </Button>
       </div>
       <div class="h-[220px] {savingPgdog ? 'pointer-events-none opacity-60' : ''}">
-        <CodeEditor bind:value={pgdogToml} readOnly={savingPgdog} language="text" />
+        <CodeEditor bind:value={pgdogToml} readOnly={savingPgdog || busy(service)} language="text" />
       </div>
       <p class="border-t px-4 py-2.5 text-[11px] leading-4 text-muted">
         <span class="font-mono">pooler_mode = "transaction"</span> plus
@@ -214,11 +217,12 @@
       <div class={CARD_BODY + " flex flex-col gap-3"}>
         <div>
           <p class={LABEL}>Exposure</p>
-          <Dropdown class="mt-1" options={EXPOSURE} bind:value={exposure} />
+          <Dropdown class="mt-1" disabled={busy(service)} options={EXPOSURE} bind:value={exposure} />
           {#if exposure === "published"}
             <Input
               class="mt-2"
               mono
+              disabled={busy(service)}
               placeholder="10.0.0.0/8, 203.0.113.7"
               bind:value={allow}
             />
@@ -260,10 +264,10 @@
       <Button
         variant="danger"
         size="sm"
-        disabled={job?.running}
+        disabled={busy(service)}
         onclick={() => (confirming = true)}
       >
-        <Trash2 size={13} /> {job?.running ? "Working…" : "Delete"}
+        <Trash2 size={13} /> {busy(service) ? "Working…" : "Delete"}
       </Button>
     </div>
     {#if job}

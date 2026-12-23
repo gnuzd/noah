@@ -105,11 +105,7 @@
            fixed-height inner div lets its last card spill over the outer
            padding and end flush with the window edge. -->
       <div
-        class={cn(
-          WIDTH,
-          current.id === "logs" ? "h-full" : "min-h-full pb-6",
-          busy(service) && "pointer-events-none opacity-60",
-        )}
+        class={cn(WIDTH, current.id === "logs" ? "h-full" : "min-h-full pb-6")}
       >
         {#key service.id + current.id}
           <Tab {service} />

@@ -981,37 +981,48 @@ export async function createDatabase(
   const { database } = opts;
   if (!inTauri) return addService(server.id, "database", appName, opts);
 
-  await api.createService(server.id, appName);
-  const files: Record<string, string> = {
-    database: JSON.stringify(databaseMarker(database), null, 2),
-  };
-  if (engineById(database.engine).pool && database.pool.enabled) {
-    files["pgdog.toml"] = pgdogToml(appName, database);
-    files["users.toml"] = pgdogUsers(database);
-  }
-  await api.writeFiles(server.id, appName, files);
-  // The env file goes down before the stack is applied: compose reads it while
-  // starting, and an engine that first boots without its password needs a reset.
-  await api.writeEnv(server.id, appName, databaseEnv(database));
-  await api.writeCompose(server.id, appName, databaseCompose(appName, database));
-  // The database is created either way: rules that could not be added are a
-  // warning here, and a firewall that is not running enforces nothing.
-  if (database.exposure === "published" && database.allow.length > 0) {
-    const { port } = connectTo(appName, databaseMarker(database));
-    try {
-      const status = await api.allowPort(server.id, port, database.allow);
-      if (status !== "active") {
-        toast.error(`Port ${port} is not filtered: the host firewall is ${status}.`);
-      }
-    } catch (error) {
-      toast.error(`Could not open port ${port} to those addresses: ${error}`);
+  const progress = toast.show(`Creating ${appName}…`, "info", 0);
+  const step = (message: string) => toast.update(progress, message, "info", 0);
+  try {
+    await api.createService(server.id, appName);
+    step(`Writing configuration for ${appName}…`);
+    const files: Record<string, string> = {
+      database: JSON.stringify(databaseMarker(database), null, 2),
+    };
+    if (engineById(database.engine).pool && database.pool.enabled) {
+      files["pgdog.toml"] = pgdogToml(appName, database);
+      files["users.toml"] = pgdogUsers(database);
     }
-  }
-  await syncServices(server.id);
+    await api.writeFiles(server.id, appName, files);
+    // The env file goes down before the stack is applied: compose reads it while
+    // starting, and an engine that first boots without its password needs a reset.
+    await api.writeEnv(server.id, appName, databaseEnv(database));
+    step(
+      `Pulling ${imageFor(database.engine, database.version)} and starting the container for ${appName}…`,
+    );
+    await api.writeCompose(server.id, appName, databaseCompose(appName, database));
+    // The database is created either way: rules that could not be added are a
+    // warning here, and a firewall that is not running enforces nothing.
+    if (database.exposure === "published" && database.allow.length > 0) {
+      const { port } = connectTo(appName, databaseMarker(database));
+      try {
+        const status = await api.allowPort(server.id, port, database.allow);
+        if (status !== "active") {
+          toast.error(`Port ${port} is not filtered: the host firewall is ${status}.`);
+        }
+      } catch (error) {
+        toast.error(`Could not open port ${port} to those addresses: ${error}`);
+      }
+    }
+    step(`Waiting for ${appName} to report…`);
+    await syncServices(server.id);
 
-  const service = db.services.find((entry) => entry.id === serviceIdFor(server.id, appName));
-  if (!service) throw new Error(`${appName} was written but the scan did not report it`);
-  return service;
+    const service = db.services.find((entry) => entry.id === serviceIdFor(server.id, appName));
+    if (!service) throw new Error(`${appName} was written but the scan did not report it`);
+    return service;
+  } finally {
+    toast.dismiss(progress);
+  }
 }
 
 /** Lays down a template's whole stack: its compose file, the `.env` it reads
@@ -1029,19 +1040,28 @@ export async function createTemplate(
 ): Promise<Service> {
   if (!inTauri) return addService(server.id, "compose", appName, opts);
 
-  await api.createService(server.id, appName);
-  // The env file goes down before the stack is applied: compose reads it while
-  // starting, and a database that first boots without its password needs a reset.
-  await api.writeEnv(server.id, appName, opts.env);
-  if (opts.files && Object.keys(opts.files).length) {
-    await api.writeFiles(server.id, appName, opts.files);
-  }
-  await api.writeCompose(server.id, appName, opts.compose);
-  await syncServices(server.id);
+  const progress = toast.show(`Creating ${appName}…`, "info", 0);
+  const step = (message: string) => toast.update(progress, message, "info", 0);
+  try {
+    await api.createService(server.id, appName);
+    step(`Writing configuration for ${appName}…`);
+    // The env file goes down before the stack is applied: compose reads it while
+    // starting, and a database that first boots without its password needs a reset.
+    await api.writeEnv(server.id, appName, opts.env);
+    if (opts.files && Object.keys(opts.files).length) {
+      await api.writeFiles(server.id, appName, opts.files);
+    }
+    step(`Pulling images and starting containers for ${appName}…`);
+    await api.writeCompose(server.id, appName, opts.compose);
+    step(`Waiting for ${appName} to report…`);
+    await syncServices(server.id);
 
-  const service = db.services.find((entry) => entry.id === serviceIdFor(server.id, appName));
-  if (!service) throw new Error(`${appName} was written but the scan did not report it`);
-  return service;
+    const service = db.services.find((entry) => entry.id === serviceIdFor(server.id, appName));
+    if (!service) throw new Error(`${appName} was written but the scan did not report it`);
+    return service;
+  } finally {
+    toast.dismiss(progress);
+  }
 }
 
 /** Runs the stack as it sits on the host; the run lands in the Deployments tab.
@@ -1142,6 +1162,7 @@ export async function saveDomains(service: Service, domains: Domain[]) {
   // takes a moment: the job makes the service show as working while it does.
   const key = jobKey(service.serverId, service.name);
   jobs[key] = { running: true, lines: [], failed: null };
+  const progress = toast.show(`Writing routes for ${service.name}…`, "info", 0);
   try {
     if (inTauri) {
       await api.saveDomains(
@@ -1156,12 +1177,14 @@ export async function saveDomains(service: Service, domains: Domain[]) {
           grpc,
         })),
       );
+      toast.update(progress, `Recreating ${service.name} with the new routes…`, "info", 0);
       await syncServices(service.serverId);
     } else {
       await new Promise((done) => setTimeout(done, 500));
       service.domains = domains;
     }
   } finally {
+    toast.dismiss(progress);
     jobs[key] = { running: false, lines: [], failed: null };
   }
 }
@@ -1267,12 +1290,30 @@ export async function writeEnv(service: Service) {
 
 /** Rewrites the compose file on the host and reconciles the stack. */
 export async function saveCompose(service: Service, compose: string) {
-  if (inTauri) {
-    await api.writeCompose(service.serverId, service.name, compose);
-    await syncServices(service.serverId);
-  } else {
-    service.compose = compose;
-    await new Promise((done) => setTimeout(done, 500));
+  // Rewriting compose runs compose up, so a Deploy click now would race it.
+  await working(service, async () => {
+    if (inTauri) {
+      await api.writeCompose(service.serverId, service.name, compose);
+      await syncServices(service.serverId);
+    } else {
+      service.compose = compose;
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  });
+}
+
+/** Marks a service as busy for actions that are not job-streamed (compose save,
+ *  env write). Re-entrant so nested calls keep it busy until the outer finishes. */
+export let activity = $state<Record<string, number>>({});
+export async function working<T>(service: Service, run: () => Promise<T>): Promise<T> {
+  const key = jobKey(service.serverId, service.name);
+  activity[key] = (activity[key] ?? 0) + 1;
+  try {
+    return await run();
+  } finally {
+    const left = (activity[key] ?? 1) - 1;
+    if (left > 0) activity[key] = left;
+    else delete activity[key];
   }
 }
 
@@ -1398,7 +1439,9 @@ export function jobFor(service: Service): Job | undefined {
 
 /** True while an operation owns this service; its actions stay disabled. */
 export function busy(service: Service): boolean {
-  return !!jobFor(service)?.running;
+  return (
+    !!jobFor(service)?.running || (activity[jobKey(service.serverId, service.name)] ?? 0) > 0
+  );
 }
 
 /**
