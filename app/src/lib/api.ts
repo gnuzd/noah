@@ -93,6 +93,8 @@ export type ScannedService = {
   env: string;
   /** JSON source marker when the service is built from a git repository */
   source: string | null;
+  /** persisted display name */
+  name: string | null;
   /** the `database` marker file the app wrote when it created this service */
   database: string | null;
   /** pgdog's config files when the stack carries a pool */

@@ -222,13 +222,51 @@ pub fn sync_script(
         }
         script.push_str(&askpass_script(dir, token));
     }
-    script.push_str(&format!(
-        "git config --global --add safe.directory '{dir}/src' 2>/dev/null || true\n"
-    ));
-    script.push_str(&format!(
-        "if [ -d '{dir}/src/.git' ]; then\n  cd '{dir}/src'\n  git remote set-url origin '{repo}'\n  git fetch --depth 1 origin '{branch}'\n  git checkout -B '{branch}' 'origin/{branch}'\n  git reset --hard 'origin/{branch}'\nelse\n  rm -rf '{dir}/src'\n  git clone --depth 1 --branch '{branch}' '{repo}' '{dir}/src'\nfi\n"
-    ));
+    if source.kind == "compose-git" {
+        // The repository owns the service directory, so relative paths in its
+        // compose file (build contexts, env_file, volumes) resolve from `dir`.
+        // App-managed files are restored after checkout so a repo that happens
+        // to track one of those names cannot replace them.
+        script.push_str(&format!(
+            "git config --global --add safe.directory '{dir}' 2>/dev/null || true\n"
+        ));
+        script.push_str(&format!(
+            "if [ -d '{dir}/.git' ]; then\n  cd '{dir}'\n  git remote set-url origin '{repo}' 2>/dev/null || git remote add origin '{repo}'\n  git fetch --depth 1 origin '{branch}'\nelse\n  rm -rf '{dir}/src'\n  mkdir -p '{dir}'\n  cd '{dir}'\n  git init -q\n  git remote add origin '{repo}'\n  git fetch --depth 1 origin '{branch}'\nfi\n"
+        ));
+        script.push_str(&format!(
+            "rm -rf '{dir}/.noah-keep'\nmkdir -p '{dir}/.noah-keep'\nfor f in .env name database pgdog.toml users.toml domains compose.override.yml source.json .noah-askpass.sh; do\n  if [ -e \"$f\" ]; then cp -a \"$f\" '{dir}/.noah-keep/'; fi\ndone\ngit checkout -f -B '{branch}' 'origin/{branch}'\ngit reset --hard 'origin/{branch}'\nfor f in .env name database pgdog.toml users.toml domains compose.override.yml source.json .noah-askpass.sh; do\n  if [ -e '{dir}/.noah-keep/'\"$f\" ]; then mv -f '{dir}/.noah-keep/'\"$f\" \"$f\"; fi\ndone\nrm -rf '{dir}/.noah-keep'\n"
+        ));
+    } else {
+        script.push_str(&format!(
+            "git config --global --add safe.directory '{dir}/src' 2>/dev/null || true\n"
+        ));
+        script.push_str(&format!(
+            "if [ -d '{dir}/src/.git' ]; then\n  cd '{dir}/src'\n  git remote set-url origin '{repo}'\n  git fetch --depth 1 origin '{branch}'\n  git checkout -B '{branch}' 'origin/{branch}'\n  git reset --hard 'origin/{branch}'\nelse\n  rm -rf '{dir}/src'\n  git clone --depth 1 --branch '{branch}' '{repo}' '{dir}/src'\nfi\n"
+        ));
+    }
     script
+}
+
+/// Copies a compose-git repository's compose file to the canonical
+/// `compose.yml` Noah runs, now that the repository is checked out at `dir`.
+fn compose_copy_script(dir: &str, source: &Source) -> Result<String> {
+    let file = if source.compose.trim().is_empty() {
+        "compose.yml".to_string()
+    } else {
+        source.compose.trim().to_string()
+    };
+    if file.contains("..") || file.starts_with('/') || file.contains(['\'', '\n', '\r']) {
+        bail!("compose file must be a path inside the repository");
+    }
+    Ok(if file == "compose.yml" {
+        format!(
+            "if [ -r '{dir}/{file}' ]; then chmod 600 '{dir}/compose.yml'; else echo 'compose file {file} is not in the repository' >&2; exit 10; fi\n"
+        )
+    } else {
+        format!(
+            "if [ -r '{dir}/{file}' ]; then cp '{dir}/{file}' '{dir}/compose.yml'; chmod 600 '{dir}/compose.yml'; else echo 'compose file {file} is not in the repository' >&2; exit 10; fi\n"
+        )
+    })
 }
 
 /// GitHub slugs picked from the app's repo list are stored as `owner/name`;
@@ -297,17 +335,7 @@ fn save_source_with(
     script.push_str(&format!("chmod 600 '{dir}/source.json'\n"));
     script.push_str(&sync_script(&dir, source, token, copy_askpass_from));
     if source.kind == "compose-git" {
-        let file = if source.compose.trim().is_empty() {
-            "compose.yml".to_string()
-        } else {
-            source.compose.trim().to_string()
-        };
-        if file.contains("..") || file.starts_with('/') {
-            bail!("compose file must be a path inside the repository");
-        }
-        script.push_str(&format!(
-            "if [ -r '{dir}/src/{file}' ]; then cp '{dir}/src/{file}' '{dir}/compose.yml'; chmod 600 '{dir}/compose.yml'; else echo 'compose file {file} is not in the repository' >&2; exit 10; fi\n"
-        ));
+        script.push_str(&compose_copy_script(&dir, source)?);
     } else {
         let dockerfile = dockerfile(source)?;
         if !dockerfile.is_empty() {
@@ -339,17 +367,7 @@ pub fn prepare_script(service: &str, source: &Source) -> Result<String> {
     script.push_str("if [ -x '.noah-askpass.sh' ]; then export GIT_ASKPASS=\"$PWD/.noah-askpass.sh\" GIT_TERMINAL_PROMPT=0; fi\n");
     script.push_str(&sync_script(&dir, source, None, None));
     if source.kind == "compose-git" {
-        let file = if source.compose.trim().is_empty() {
-            "compose.yml".to_string()
-        } else {
-            source.compose.trim().to_string()
-        };
-        if file.contains("..") || file.starts_with('/') {
-            bail!("compose file must be a path inside the repository");
-        }
-        script.push_str(&format!(
-            "if [ -r '{dir}/src/{file}' ]; then cp '{dir}/src/{file}' '{dir}/compose.yml'; chmod 600 '{dir}/compose.yml'; else echo 'compose file {file} is not in the repository' >&2; exit 10; fi\n"
-        ));
+        script.push_str(&compose_copy_script(&dir, source)?);
     } else {
         let dockerfile = dockerfile(source)?;
         if !dockerfile.is_empty() {
@@ -742,6 +760,24 @@ mod tests {
         let hooks = hook_script("hooks.example.com").unwrap();
         shell_ok(&hooks.replace("python -c", "true"));
         shell_ok("cd /opt/noah/.hooks\nfor f in *.queue; do s=dummy; done\n");
+    }
+
+    #[test]
+    fn compose_git_checks_out_at_the_service_directory() {
+        let mut s = app();
+        s.kind = "compose-git".into();
+        s.compose = "docker-compose.yml".into();
+        let sync = sync_script("/opt/noah/web", &s, None, None);
+        shell_ok(&format!("{PRELUDE}{sync}"));
+        assert!(sync.contains("git init -q"));
+        assert!(sync.contains("mkdir -p '/opt/noah/web'\n  cd '/opt/noah/web'"));
+        assert!(!sync.contains("cd '/opt/noah/web/src'"));
+        assert!(sync.contains("rm -rf '/opt/noah/web/src'"));
+        let copy = compose_copy_script("/opt/noah/web", &s).unwrap();
+        assert!(copy.contains("cp '/opt/noah/web/docker-compose.yml' '/opt/noah/web/compose.yml'"));
+        s.compose = "compose.yml".into();
+        let same = compose_copy_script("/opt/noah/web", &s).unwrap();
+        assert!(!same.contains("cp "));
     }
 
     #[test]
