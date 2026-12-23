@@ -93,4 +93,4 @@ jobs:
           name: noah-aarch64-apple-darwin
           if-no-files-found: error
           # The cargo workspace puts the binary at the repo root, not under app/.
-          path: target/aarch64-apple-darwin/release/noah
+          path: "target/aarch64-apple-darwin/release/Noah-Community"
