@@ -611,6 +611,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn jsonwebtoken_crypto_provider_is_available() {
+        let header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+        let key = jsonwebtoken::EncodingKey::from_secret(b"test-secret");
+        let token = jsonwebtoken::encode(&header, &json!({ "sub": "test" }), &key).unwrap();
+        assert!(!token.is_empty());
+    }
+
+    #[test]
     fn manifest_requests_only_what_is_needed() {
         let m = manifest("http://127.0.0.1:1234/callback");
         assert_eq!(m["redirect_url"], "http://127.0.0.1:1234/callback");
