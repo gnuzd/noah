@@ -6,7 +6,7 @@
   import ModalWrapper from "$lib/components/ui/ModalWrapper.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
   import { api, inTauri, type GithubRepo, type GithubStatus, type Source } from "$lib/api";
-  import { db, license, syncServices } from "$lib/store.svelte";
+  import { db, license, slugify, syncServices } from "$lib/store.svelte";
   import { toast } from "$lib/utils/toast.svelte";
   import { LABEL } from "$lib/ui";
 
@@ -37,6 +37,8 @@
   let { open, serverId, service = "", kind, hookHost, onclose, ondeploy }: Props = $props();
 
   let name = $state("");
+  let displayName = $state("");
+  let linked = $state(true);
   let mode = $state<"app" | "compose-git">("app");
   let repo = $state("");
   let branch = $state("main");
@@ -103,10 +105,13 @@
     repos = [];
     branches = [];
     github = null;
-    const current = service
-      ? db.services.find((entry) => entry.serverId === serverId && entry.name === service)?.source
+    const currentService = service
+      ? db.services.find((entry) => entry.serverId === serverId && entry.name === service)
       : undefined;
+    const current = currentService?.source;
     name = service;
+    displayName = current?.name?.trim() || currentService?.displayName || service;
+    linked = !service;
     mode = current?.kind ?? kind ?? "app";
     repo = current?.repo ?? "";
     branch = current?.branch ?? "main";
@@ -246,6 +251,7 @@
     const picked = repos.find((item) => item.fullName === repo.trim());
     return {
       kind: mode,
+      name: displayName.trim() || slug,
       repo: manual ? repo.trim() : (picked?.cloneUrl ?? repo.trim()),
       branch: branch.trim(),
       compose: compose.trim(),
@@ -328,9 +334,34 @@
   >
     <fieldset class="contents" disabled={saving}>
       {#if !existing}
+        <div class="grid grid-cols-2 gap-3">
+          <label class="flex flex-col gap-1.5">
+            <span class={LABEL}>Name</span>
+            <Input
+              bind:value={displayName}
+              placeholder="Noah Server"
+              oninput={() => {
+                if (linked) name = slugify(displayName);
+              }}
+            />
+            <span class="text-[11px] text-muted">Shown in this app.</span>
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class={LABEL}>App name</span>
+            <Input bind:value={name} mono placeholder="noah-server" oninput={() => (linked = false)} />
+            <span class="text-[11px] text-muted">
+              {#if name && !/^[a-z0-9][a-z0-9-]*$/.test(name)}
+                <span class="text-error">Lowercase letters, digits and dashes only.</span>
+              {:else}
+                Directory, compose project and systemd units use this.
+              {/if}
+            </span>
+          </label>
+        </div>
+      {:else}
         <label class="flex flex-col gap-1.5">
-          <span class={LABEL}>Service name</span>
-          <Input bind:value={name} placeholder="web" />
+          <span class={LABEL}>Name</span>
+          <Input bind:value={displayName} placeholder={service} />
         </label>
       {/if}
 
