@@ -284,6 +284,7 @@
       busy = true;
       try {
         await api.createService(server.id, appName);
+        await api.writeFiles(server.id, appName, { name: name.trim() || appName });
         await syncServices(server.id);
         adding = false;
         toast.success(`/opt/noah/${appName} created — paste a compose file to deploy`);

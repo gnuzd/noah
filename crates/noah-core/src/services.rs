@@ -73,6 +73,8 @@ pub struct ScannedService {
     pub volumes: Vec<ScannedVolume>,
     /// The `source.json` marker of a service created from git, as JSON.
     pub source: Option<String>,
+    /// The `name` marker: the service's display name.
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -142,6 +144,8 @@ for dir in "$root"/*/; do
   printf 'B\t%s\t%s\n' "$dir" "$dbhex"
   [ -r "$dir/source.json" ] && srchex=$(od -An -v -tx1 "$dir/source.json" | tr -d ' \n') || srchex=
   printf 'A\t%s\t%s\n' "$dir" "$srchex"
+  [ -r "$dir/name" ] && namehex=$(od -An -v -tx1 "$dir/name" | tr -d ' \n') || namehex=
+  printf 'N\t%s\t%s\n' "$dir" "$namehex"
   if [ -r "$dir/pgdog.toml" ]; then
     printf 'P\t%s\t%s\n' "$dir" "$(od -An -v -tx1 "$dir/pgdog.toml" | tr -d ' \n')"
   fi
@@ -571,7 +575,7 @@ fn env_script(service: &str, env: &str) -> Result<String> {
 /// Extra files a service the app generated itself needs next to its compose
 /// file. Everything else in that directory belongs to the user, so only these
 /// names are accepted.
-const WRITABLE: [&str; 3] = ["database", "pgdog.toml", "users.toml"];
+const WRITABLE: [&str; 4] = ["database", "name", "pgdog.toml", "users.toml"];
 
 /// Writes the app's own files beside a service's compose file: the marker a
 /// later scan reads to know what the service is, and the pool's config. The
@@ -604,6 +608,18 @@ fn files_script(service: &str, files: &[(String, String)]) -> Result<String> {
             serde_json::from_str::<serde_json::Value>(body)
                 .map_err(|_| anyhow::anyhow!("the database marker is not JSON"))?;
         }
+        let body = if name == "name" {
+            let display = body.trim();
+            if display.is_empty()
+                || display.chars().count() > 80
+                || display.chars().any(char::is_control)
+            {
+                bail!("the service name must be 1-80 characters on one line");
+            }
+            display
+        } else {
+            body.as_str()
+        };
         heredoc(&mut script, &format!("{path}/{name}"), body);
     }
     Ok(script)
@@ -1418,6 +1434,7 @@ fn parse_scan(stdout: &str) -> Scan {
     let mut env_files: Vec<(String, String)> = Vec::new();
     let mut db_files: Vec<(String, String)> = Vec::new();
     let mut src_files: Vec<(String, String)> = Vec::new();
+    let mut name_files: Vec<(String, String)> = Vec::new();
     let mut pgdog_files: Vec<(String, String)> = Vec::new();
     let mut user_files: Vec<(String, String)> = Vec::new();
     let mut volume_rows: Vec<(String, String, String)> = Vec::new();
@@ -1473,6 +1490,7 @@ fn parse_scan(stdout: &str) -> Scan {
                     containers: Vec::new(),
                     volumes: Vec::new(),
                     source: None,
+                    name: None,
                 });
                 dirs.push(dir.into());
             }
@@ -1489,6 +1507,11 @@ fn parse_scan(stdout: &str) -> Scan {
             Some("A") => {
                 if let (Some(dir), Some(hex)) = (parts.next(), parts.next()) {
                     src_files.push((dir.into(), hex.into()));
+                }
+            }
+            Some("N") => {
+                if let (Some(dir), Some(hex)) = (parts.next(), parts.next()) {
+                    name_files.push((dir.into(), hex.into()));
                 }
             }
             Some("P") => {
@@ -1577,6 +1600,12 @@ fn parse_scan(stdout: &str) -> Scan {
             continue;
         };
         services[index].source = Some(text);
+    }
+    for (dir, hex) in name_files {
+        let (Some(text), Some(index)) = (unhex(&hex), dirs.iter().position(|d| d == &dir)) else {
+            continue;
+        };
+        services[index].name = Some(text.trim().to_string()).filter(|name| !name.is_empty());
     }
     for (dir, hex) in pgdog_files {
         let (Some(text), Some(index)) = (unhex(&hex), dirs.iter().position(|d| d == &dir)) else {
@@ -1924,6 +1953,7 @@ mod tests {
                 "web",
                 &[
                     ("database".into(), r#"{"engineId":"postgres"}"#.into()),
+                    ("name".into(), "Noah Server".into()),
                     ("pgdog.toml".into(), "[general]\nport = 6432\n".into()),
                 ],
             )
@@ -2041,6 +2071,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_name_marker_from_scan() {
+        // "Noah Server" in the same hex the scan uses.
+        let hex = "4e6f616820536572766572";
+        let stdout = format!("S\t/opt/noah/web\t{COMPOSE_HEX}\nN\t/opt/noah/web\t{hex}\nPS\n");
+        let scan = parse_scan(&stdout);
+        assert_eq!(scan.services[0].name.as_deref(), Some("Noah Server"));
+        let plain = format!("S\t/opt/noah/web\t{COMPOSE_HEX}\nPS\n");
+        assert!(parse_scan(&plain).services[0].name.is_none());
+    }
+
+    #[test]
     fn parses_pgdog_config_from_scan() {
         // "port = 6432\n" as hex.
         let hex = "706f7274203d20363433320a";
@@ -2071,10 +2112,13 @@ mod tests {
                 "users.toml".to_string(),
                 "[[users]]\nname = \"app\"\n".to_string(),
             ),
+            ("name".to_string(), "  Noah Server  ".to_string()),
         ];
         let script = files_script("shop", &files).unwrap();
         assert!(script.contains("cat > /opt/noah/shop/database <<'NOAH_EOF_"));
         assert!(script.contains("cat > /opt/noah/shop/users.toml <<'NOAH_EOF_"));
+        let name = script.find("cat > /opt/noah/shop/name").unwrap();
+        assert!(script[name..].contains("\nNoah Server\nNOAH_EOF_"));
         // Config only: applying the stack stays the caller's separate step.
         assert!(!script.contains("docker compose"));
         // A service can only write the files the app itself owns.
@@ -2084,6 +2128,9 @@ mod tests {
         assert!(files_script("../blog", &files).is_err());
         // The marker is read back as JSON, so half a file is refused.
         assert!(files_script("shop", &[("database".into(), "{".into())]).is_err());
+        assert!(files_script("shop", &[("name".into(), "  ".into())]).is_err());
+        assert!(files_script("shop", &[("name".into(), "a\nb".into())]).is_err());
+        assert!(files_script("shop", &[("name".into(), "x".repeat(81))]).is_err());
     }
 
     #[test]

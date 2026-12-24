@@ -803,7 +803,7 @@ function fromScan(serverId: string, row: ScannedService): Service {
     id: serviceIdFor(serverId, row.service),
     serverId,
     name: row.service,
-    displayName: source?.name?.trim() || undefined,
+    displayName: row.name?.trim() || source?.name?.trim() || undefined,
     kind: source ? (source.kind === "app" ? "application" : "compose") : database ? "database" : "compose",
     status: containers.some((container) => container.state === "running") ? "running" : "stopped",
     image: database ? imageFor(database.engineId, database.version) : "—",
@@ -989,6 +989,7 @@ export async function createDatabase(
     step(`Writing configuration for ${appName}…`);
     const files: Record<string, string> = {
       database: JSON.stringify(databaseMarker(database), null, 2),
+      name: opts.displayName?.trim() || appName,
     };
     if (engineById(database.engine).pool && database.pool.enabled) {
       files["pgdog.toml"] = pgdogToml(appName, database);
@@ -1049,9 +1050,10 @@ export async function createTemplate(
     // The env file goes down before the stack is applied: compose reads it while
     // starting, and a database that first boots without its password needs a reset.
     await api.writeEnv(server.id, appName, opts.env);
-    if (opts.files && Object.keys(opts.files).length) {
-      await api.writeFiles(server.id, appName, opts.files);
-    }
+    await api.writeFiles(server.id, appName, {
+      ...(opts.files ?? {}),
+      name: opts.displayName?.trim() || appName,
+    });
     step(`Pulling images and starting containers for ${appName}…`);
     await api.writeCompose(server.id, appName, opts.compose);
     step(`Waiting for ${appName} to report…`);
