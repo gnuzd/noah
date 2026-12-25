@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0](https://github.com/gnuzd/noah/compare/v1.0.0...v1.0.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* check out compose-git repos at the service root and persist display names ([0cf05ff](https://github.com/gnuzd/noah/commit/0cf05ff826533adf88a9c48be9878f742ac30664))
+* compose-git relative paths and persisted display names ([8f07237](https://github.com/gnuzd/noah/commit/8f072373e20044a1fc5233d8375f57e3868e8c3d))
+* enable jsonwebtoken crypto provider ([6d09bd5](https://github.com/gnuzd/noah/commit/6d09bd5f2e4b1f35c58a4fcffb2922e99f9a0c1a))
+* enable jsonwebtoken rust_crypto provider ([eafbaf9](https://github.com/gnuzd/noah/commit/eafbaf90195aece7ab2a04c5058d8d31a88ad2ff))
+* private repo clone URLs and source display names ([2b0c3c9](https://github.com/gnuzd/noah/commit/2b0c3c950858c7499771d138c3fdbf921d789a1c))
+* staged service/domain progress, busy-state actions, image slide ([809ab82](https://github.com/gnuzd/noah/commit/809ab82d1bc2779c3ef9259445fd9b612c774028))
+* staged service/domain progress, busy-state actions, image slide ([0dbb7bd](https://github.com/gnuzd/noah/commit/0dbb7bdaa71d1abe678a210375f0788e7ae90463))
+* **ui:** keep deploy and delete job progress in their own views ([769216e](https://github.com/gnuzd/noah/commit/769216e321f363b139d1071f732c7a0601f5da61))
+* **ui:** keep deploy and delete job progress in their own views ([6592d9a](https://github.com/gnuzd/noah/commit/6592d9a03a8a643e13e67fbf6fbb34e0a0fc802c))
+
 ## [1.0.0](https://github.com/gnuzd/noah/compare/v1.0.0...v1.0.0) (2026-12-24)
 
 
