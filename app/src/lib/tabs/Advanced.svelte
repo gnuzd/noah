@@ -35,11 +35,12 @@
   let { service }: { service: Service } = $props();
 
   const job = $derived(jobFor(service));
+  const deleting = $derived(job?.action === "delete" ? job : undefined);
 
   // Delete finishes while the user may be looking elsewhere; land back on the
   // server only when the job ended well and this tab is still open.
   $effect(() => {
-    if (job && !job.running && !job.failed && job.lines.length) {
+    if (deleting && !deleting.running && !deleting.failed && deleting.lines.length) {
       void goto(`/servers/${service.serverId}`);
     }
   });
@@ -267,18 +268,18 @@
         disabled={busy(service)}
         onclick={() => (confirming = true)}
       >
-        <Trash2 size={13} /> {busy(service) ? "Working…" : "Delete"}
+        <Trash2 size={13} /> {deleting?.running ? "Working…" : "Delete"}
       </Button>
     </div>
-    {#if job}
+    {#if deleting}
       <div class="border-t border-error/20 px-4 py-2.5 font-mono text-[11px] leading-4">
-        {#each job.lines as line, index (index)}
+        {#each deleting.lines as line, index (index)}
           <p class="truncate text-muted">{line}</p>
         {/each}
-        {#if job.running}
+        {#if deleting.running}
           <p class="mt-1 text-primary">running…</p>
-        {:else if job.failed}
-          <p class="mt-1 text-error">{job.failed}</p>
+        {:else if deleting.failed}
+          <p class="mt-1 text-error">{deleting.failed}</p>
         {:else}
           <p class="mt-1 text-success">done</p>
         {/if}

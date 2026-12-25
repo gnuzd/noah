@@ -11,6 +11,7 @@
 
   const runs = $derived(runsOf(service));
   const job = $derived(jobFor(service));
+  const deployJob = $derived(job?.action === "deploy" ? job : undefined);
 
   const when = (seconds: number) =>
     new Date(seconds * 1000).toLocaleString(undefined, {
@@ -58,14 +59,19 @@
       <span class={HINT}>
         {runs.length ? `${runs.length} recent` : rows.length ? "running now" : "no runs yet"}
       </span>
-      <Button variant="ghost" size="sm" disabled={busy(service)} onclick={() => deploy(service)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy(service)}
+        onclick={() => deploy(service)}
+      >
         <Rocket size={12} /> Deploy
       </Button>
     </div>
   </div>
-  {#if job?.running}
+  {#if deployJob?.running}
     <div class="max-h-40 overflow-y-auto border-t px-4 py-2 font-mono text-[11px] leading-4">
-      {#each job.lines as line, index (index)}
+      {#each deployJob.lines as line, index (index)}
         <p class="truncate text-muted">{line}</p>
       {/each}
       <p class="mt-1 text-primary">working…</p>

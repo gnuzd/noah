@@ -9,6 +9,7 @@ import {
   type ApiServer,
   type DeploymentRun,
   type Image,
+  type JobEvent,
   type Metrics,
   type LicenseState,
   type ScannedService,
@@ -1072,7 +1073,7 @@ export async function createTemplate(
 export async function deploy(service: Service) {
   if (busy(service)) return;
   const key = jobKey(service.serverId, service.name);
-  jobs[key] = { running: true, lines: [], failed: null };
+  jobs[key] = { running: true, lines: [], failed: null, action: "deploy" };
   service.status = "deploying";
   if (!inTauri) {
     setTimeout(() => {
@@ -1164,7 +1165,7 @@ export async function saveDomains(service: Service, domains: Domain[]) {
   // Traefik reads its labels from the containers, so this restarts the stack and
   // takes a moment: the job makes the service show as working while it does.
   const key = jobKey(service.serverId, service.name);
-  jobs[key] = { running: true, lines: [], failed: null };
+  jobs[key] = { running: true, lines: [], failed: null, action: "other" };
   const progress = toast.show(`Writing routes for ${service.name}…`, "info", 0);
   try {
     if (inTauri) {
@@ -1416,7 +1417,13 @@ export async function verifyHost(service: Service, host: string) {
 }
 
 /** One running operation on a service, line by line, so the UI can follow it. */
-export type Job = { running: boolean; lines: string[]; failed: string | null };
+export type Job = {
+  running: boolean;
+  lines: string[];
+  failed: string | null;
+  /** Which view owns this job's progress; absent event actions mean delete. */
+  action?: JobEvent["action"] | "other";
+};
 
 export let jobs = $state<Record<string, Job>>({});
 
@@ -1455,7 +1462,9 @@ export async function listenJobs() {
   if (!inTauri) return;
   await onJob((event) => {
     const key = jobKey(event.server, event.service);
-    const job = (jobs[key] ??= { running: true, lines: [], failed: null });
+    const action = event.action ?? "delete";
+    const job = (jobs[key] ??= { running: true, lines: [], failed: null, action });
+    job.action = action;
     if (event.line !== undefined) job.lines.push(event.line);
     if (!event.done) return;
     job.running = false;
@@ -1488,7 +1497,7 @@ export async function deleteService(
   opts: { volumes?: boolean; images?: boolean; force?: boolean } = {},
 ) {
   const key = jobKey(service.serverId, service.name);
-  jobs[key] = { running: true, lines: [], failed: null };
+  jobs[key] = { running: true, lines: [], failed: null, action: "delete" };
 
   if (inTauri) {
     try {
@@ -1572,7 +1581,7 @@ export async function removeContainers(
   opts: { images?: boolean; volumes?: boolean } = {},
 ) {
   const key = jobKey(service.serverId, service.name);
-  jobs[key] = { running: true, lines: [], failed: null };
+  jobs[key] = { running: true, lines: [], failed: null, action: "remove" };
 
   if (inTauri) {
     try {
