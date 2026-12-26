@@ -59,7 +59,7 @@
   );
 </script>
 
-<aside class="flex w-[248px] shrink-0 flex-col rounded-box bg-base-100 p-3">
+<aside class="flex w-[248px] shrink-0 flex-col rounded-box p-3">
   <div class="flex items-center gap-1 pl-1">
     <p class="text-[11px] font-bold uppercase tracking-[0.04em] text-muted">Servers</p>
     <Button
