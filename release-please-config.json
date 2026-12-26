@@ -28,8 +28,7 @@
           "path": "app/src-tauri/Cargo.toml",
           "jsonpath": "$.package.version"
         }
-      ],
-      "release-as": "1.0.0"
+      ]
     }
   }
 }
