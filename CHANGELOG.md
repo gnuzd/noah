@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2](https://github.com/gnuzd/noah/compare/v1.0.1...v1.0.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** pad app icons to standard macOS dock size ([2f193cd](https://github.com/gnuzd/noah/commit/2f193cd14bff763f65467348ddffcedbc66bddb7))
+* **app:** pad app icons to standard macOS dock size ([bdab031](https://github.com/gnuzd/noah/commit/bdab03119cdb1dd85deba1b6974423f4b813f469))
+
 ## [1.0.1](https://github.com/gnuzd/noah/compare/v1.0.0...v1.0.1) (2026-12-26)
 
 
